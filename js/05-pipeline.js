@@ -4,19 +4,25 @@
    Tanggung jawab:
    - Manajemen konteks perangkat ajar aktif (Mapel, Jenjang, Kelas, Fase, Rombel)
    - Stepper 9 tahap berantai (CP → ATP → PROTA → PROMES → Silabus → Modul Ajar
-     1 Tahun berbasis Silabus → LKPD → Quiz & PH → ASAS Semester 1 & 2)
-   - Studio Perapian & Ekspor (Editor cepat + debounce, Rapikan Otomatis aman
-     LaTeX/SVG/JSON, Sisip Cepat Rumus/Grafik/Diagram/Kutipan/Ilustrasi,
-     Inspektor Mutu & Visual, serta Pusat Unduh DOCX / PDF / ZIP)
-   - Pengayaan Paket 2 khusus Tahap 6 (Modul Ajar), Tahap 7 (LKPD), & Tahap 9 (ASAS):
-     Formula LaTeX, Grafik chart-json, Diagram svg-diagram, Kotak Stimulus/Rumus/Kutipan,
-     serta tombol Render Ilustrasi AI on-demand via AG.visualEngine
-   - Generator Multi-Provider AI dengan SSE live banner, Batch Modul Ajar 1 Tahun,
-     Split ASAS Sem 1 & 2, serta Parallel Auto-Chain 9 Tahap Lengkap (6 Gelombang DAG)
+     1 Tahun berbasis Silabus dengan 8 Komponen Baku A–H & Sintaks Resmi →
+     LKPD → Quiz & PH → ASAS Semester 1 & 2)
+   - Studio Perapian, Pratinjau Visual Langsung & Ekspor:
+       • Tab Pratinjau Visual (Live Visual Preview: Kop Surat 2 Baris + Logo,
+         Identitas, Tabel Rapi, Kotak Stimulus/Rumus/Kutipan, Formula LaTeX
+         MathJax, Grafik Chart.js, Diagram SVG, Ilustrasi AI, Matriks PROMES
+         36 Kolom Penuh Warna, & Blok TTD)
+       • Tab Editor & Perapian (Editor cepat + debounce, Rapikan Otomatis aman
+         LaTeX/SVG/JSON, Sisip Cepat Rumus/Grafik/Diagram/Kutipan/Ilustrasi,
+         tombol Render Ilustrasi AI on-demand via AG.visualEngine)
+       • Tab Ringkasan & Cek Mutu (Skor kelengkapan + Inspektor Visual)
+       • Tab Pusat Unduh (.ZIP / DOCX / PDF)
+   - Generator Multi-Provider AI (Hybrid Pool Pribadi + Sekolah) dengan SSE live
+     banner, 1 Modul Ajar Utuh per panggilan AI (anti-terpotong), Split ASAS
+     Sem 1 & 2, serta Parallel Auto-Chain 9 Tahap Lengkap (6 Gelombang DAG)
    - Pengelolaan Tab 2 (Arsip Dokumen) & ekspor arsip satuan maupun paket .ZIP
    ============================================================================ */
 (function (window) {
-  'uusese strict';
+  'use strict';
 
   const AG = (window.AG = window.AG || {});
   const CONST = AG.CONST;
@@ -27,11 +33,12 @@
   // Konstanta 3 backtick agar aman dari konflik parser Markdown
   const FENCE = '\x60\x60\x60';
 
-  // State lokal ringan untuk Studio Desain & debounce editor
+  // State lokal ringan untuk Studio Desain, debounce editor & token async pratinjau
   let editorDebounceTimer = null;
   let lastStreamPaintAt = 0;
   let studioMounted = false;
   let exportDeselectedStages = new Set();
+  let previewRenderToken = 0;
 
   // Peta 6 gelombang eksekusi DAG untuk menuntaskan seluruh 9 tahap perangkat ajar
   const ALL_CHAIN_WAVES = [
@@ -383,7 +390,7 @@
       '<div class="rounded-lg border border-indigo-200 bg-indigo-50/60 p-2.5 space-y-1.5">' +
         '<div class="flex items-center justify-between gap-2">' +
           '<span class="text-[11px] font-bold text-indigo-950">Pengayaan Visual, Grafik &amp; Formula</span>' +
-          '<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-600 text-white font-semibold">DOCX &amp; PDF</span>' +
+          '<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-600 text-white font-semibold">PREVIEW • DOCX • PDF</span>' +
         '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-700">' +
           '<label class="inline-flex items-center gap-1.5 cursor-pointer">' +
@@ -549,7 +556,7 @@
               '<input id="dyn-meets" type="number" min="1" max="10" value="' + (prefs.meets || 2) + '" onchange="updateDesignPref(\'meets\', Number(this.value)||2)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 font-mono" /></div>' +
             '<div><label class="block text-[11px] font-semibold text-slate-700 mb-1">Model Belajar</label>' +
               '<select id="dyn-model" onchange="updateDesignPref(\'learningModel\', this.value)" class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
-                ['Deep Learning (PBL)', 'Project Based Learning (PjBL)', 'Discovery / Inquiry Learning', 'Diferensiasi Berbasis Kesiapan'].map(function (m) {
+                ['Deep Learning (PBL)', 'Project Based Learning (PjBL)', 'Discovery Learning', 'Inquiry Learning', 'Diferensiasi Berbasis Kesiapan'].map(function (m) {
                   return '<option value="' + U.escapeHtml(m) + '" ' + (prefs.learningModel === m ? 'selected' : '') + '>' + U.escapeHtml(m) + '</option>';
                 }).join('') +
               '</select></div>' +
@@ -604,7 +611,7 @@
     renderDesignStudioPanel();
   }
 
-  // ---------------------- 5. STUDIO DESAIN, PERAPIAN & EKSPOR (KANAN) ----------------------
+  // ---------------------- 5. STUDIO DESAIN, LIVE VISUAL PREVIEW & EKSPOR (KANAN) ----------------------
   function mountDesignStudioShell() {
     const panel = U.$('studio-right-panel');
     if (!panel) return;
@@ -612,14 +619,15 @@
 
     panel.innerHTML =
       '<div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">' +
-        '<div class="flex items-center gap-1">' +
+        '<div class="flex flex-wrap items-center gap-1">' +
+          '<button type="button" id="studio-tab-preview" onclick="setStudioRightTab(\'preview\')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200">Pratinjau Visual</button>' +
           '<button type="button" id="studio-tab-editor" onclick="setStudioRightTab(\'editor\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-900 shadow-sm">Editor &amp; Perapian</button>' +
-          '<button type="button" id="studio-tab-summary" onclick="setStudioRightTab(\'summary\')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200">Ringkasan &amp; Cek Mutu</button>' +
+          '<button type="button" id="studio-tab-summary" onclick="setStudioRightTab(\'summary\')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200">Cek Mutu</button>' +
           '<button type="button" id="studio-tab-export" onclick="setStudioRightTab(\'export\')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200">Pusat Unduh (.ZIP)</button>' +
         '</div>' +
         '<div class="flex flex-wrap items-center gap-1.5">' +
           '<label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 mr-1 cursor-pointer select-none">' +
-            '<input id="toggle-kop-surat" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />' +
+            '<input id="toggle-kop-surat" type="checkbox" checked onchange="if (AG.state.studioRightTab === \'preview\') renderLiveVisualPreviewPane();" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />' +
             '<span>Kop &amp; TTD</span>' +
           '</label>' +
           '<button type="button" onclick="copyCurrentDocument()" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700">Salin</button>' +
@@ -662,6 +670,20 @@
         '<span id="studio-stream-chars" class="font-mono text-[11px] text-emerald-300 shrink-0">0 kar</span>' +
       '</div>' +
 
+      '<div id="studio-pane-preview" class="hidden flex-1 flex flex-col bg-slate-100/80 min-h-[540px]">' +
+        '<div class="px-4 py-2 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">' +
+          '<div class="text-[11px] text-slate-600">' +
+            '<strong class="text-slate-900">Pratinjau Dokumen Visual:</strong> Tabel, sintaks model belajar, rumus LaTeX, grafik Chart.js, diagram SVG &amp; ilustrasi tampil langsung di sini.' +
+          '</div>' +
+          '<div class="flex flex-wrap items-center gap-1.5">' +
+            '<button type="button" onclick="renderLiveVisualPreviewPane()" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700">Segarkan</button>' +
+            '<button type="button" id="btn-preview-render-images" onclick="renderCurrentStageAiImages()" class="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-[11px] font-semibold">Render Ilustrasi AI</button>' +
+            '<button type="button" onclick="setStudioRightTab(\'editor\')" class="px-2.5 py-1 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold">Edit Teks</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="studio-preview-canvas" class="flex-1 p-4 sm:p-6 overflow-y-auto"></div>' +
+      '</div>' +
+
       '<div id="studio-pane-editor" class="flex-1 flex flex-col p-4 space-y-2.5">' +
         '<div class="flex flex-wrap items-center justify-between gap-2">' +
           '<div class="flex flex-wrap items-center gap-1.5">' +
@@ -699,18 +721,28 @@
     }
 
     studioMounted = true;
-    setStudioRightTab(state.studioRightTab || 'editor');
+    const initTab = ['preview', 'editor', 'summary', 'export'].includes(state.studioRightTab)
+      ? state.studioRightTab
+      : 'preview';
+    setStudioRightTab(initTab);
   }
 
   function setStudioRightTab(tabKey) {
-    state.studioRightTab = ['editor', 'summary', 'export'].includes(tabKey) ? tabKey : 'editor';
+    const rawEd = U.$('doc-raw-editor');
+    if (rawEd && state.studioRightTab === 'editor' && state.currentStageId) {
+      state.stageDrafts[state.currentStageId] = rawEd.value;
+    }
+
+    state.studioRightTab = ['preview', 'editor', 'summary', 'export'].includes(tabKey) ? tabKey : 'editor';
 
     const panes = {
+      preview: U.$('studio-pane-preview'),
       editor: U.$('studio-pane-editor'),
       summary: U.$('studio-pane-summary'),
       export: U.$('studio-pane-export')
     };
     const btns = {
+      preview: U.$('studio-tab-preview'),
       editor: U.$('studio-tab-editor'),
       summary: U.$('studio-tab-summary'),
       export: U.$('studio-tab-export')
@@ -728,13 +760,450 @@
     renderDesignStudioPanel();
   }
 
+  // ---------------------- 5B. MESIN PRATINJAU VISUAL LANGSUNG (LIVE VISUAL PREVIEW) ----------------------
+  function renderInlineRunsToHtml(text) {
+    const runs = (AG.exporterCore && typeof AG.exporterCore.parseInlineRuns === 'function')
+      ? AG.exporterCore.parseInlineRuns(text)
+      : [{ text: String(text || ''), bold: false, italic: false, code: false, math: false }];
+
+    return runs.map(function (r) {
+      const safe = U.escapeHtml(r.text || '').replace(/\n/g, '<br/>');
+      if (r.code) {
+        return '<code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[11px] border border-slate-200">' + safe + '</code>';
+      }
+      if (r.math) {
+        return '<span class="inline-block px-1 py-0.2 rounded bg-teal-50/80 text-teal-950 font-serif italic border border-teal-200/70" title="' + U.escapeHtml(r.tex || '') + '">' + safe + '</span>';
+      }
+      let out = safe;
+      if (r.bold) out = '<strong class="font-semibold text-slate-900">' + out + '</strong>';
+      if (r.italic) out = '<em class="italic">' + out + '</em>';
+      return out;
+    }).join('');
+  }
+
+  function buildPreviewKopHtml(school) {
+    const s = school || {};
+    const px = Math.min(82, Math.max(48, Number(s.logoSize || 68)));
+    const rawInst = String(s.instansi || 'DINAS PENDIDIKAN');
+    let baris1 = rawInst;
+    let baris2 = String(s.instansiCabang || '').trim();
+    if (rawInst.indexOf('\n') !== -1) {
+      const parts = rawInst.split(/\r?\n/);
+      baris1 = (parts[0] || '').trim();
+      baris2 = parts.slice(1).join(' ').trim() || baris2;
+    }
+
+    const leftLogo = s.logoDinas
+      ? '<div class="shrink-0 flex items-center justify-center"><img src="' + s.logoDinas + '" alt="Logo Dinas" style="width:' + px + 'px;height:' + px + 'px;" class="object-contain" /></div>'
+      : '';
+    const rightLogo = s.logoSekolah
+      ? '<div class="shrink-0 flex items-center justify-center"><img src="' + s.logoSekolah + '" alt="Logo Sekolah" style="width:' + px + 'px;height:' + px + 'px;" class="object-contain" /></div>'
+      : '';
+
+    return (
+      '<div class="border-b-[3px] border-double border-slate-900 pb-3 mb-4 flex items-center justify-between gap-3">' +
+        leftLogo +
+        '<div class="flex-1 text-center min-w-0 leading-snug">' +
+          '<div class="text-[11px] font-bold uppercase tracking-wide text-slate-700">' + U.escapeHtml(baris1) + '</div>' +
+          (baris2 ? '<div class="text-[11px] font-bold uppercase tracking-wide text-slate-700">' + U.escapeHtml(baris2) + '</div>' : '') +
+          '<div class="text-base sm:text-lg font-extrabold uppercase tracking-tight text-slate-950 mt-0.5">' + U.escapeHtml(s.name || 'NAMA SEKOLAH') + '</div>' +
+          '<div class="text-[11px] text-slate-600">' + U.escapeHtml(s.address || '-') + (s.npsn ? (' • NPSN: ' + U.escapeHtml(s.npsn)) : '') + '</div>' +
+        '</div>' +
+        rightLogo +
+      '</div>'
+    );
+  }
+
+  function buildPreviewIdentityHtml(meta, school) {
+    const s = school || {};
+    const reg = state.DB.regulation || {};
+    const cal = (AG.master && typeof AG.master.computeCalendarStats === 'function')
+      ? AG.master.computeCalendarStats()
+      : { s1: { jp: 0 }, s2: { jp: 0 }, jpPerWeek: 4, meetPerWeek: 2, jpMinutes: 40 };
+
+    return (
+      '<div class="overflow-x-auto mb-4">' +
+        '<table class="w-full text-[11px] border-collapse border border-slate-400">' +
+          '<tbody>' +
+            '<tr>' +
+              '<td class="border border-slate-400 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-800 w-[17%]">Satuan Pendidikan</td>' +
+              '<td class="border border-slate-400 px-2.5 py-1.5 text-slate-900 w-[33%]">' + U.escapeHtml(s.name || '-') + '</td>' +
+              '<td class="border border-slate-400 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-800 w-[17%]">Tahun Ajaran</td>' +
+              '<td class="border border-slate-400 px-2.5 py-1.5 text-slate-900 w-[33%]">' + U.escapeHtml((meta.year || s.year || '2026/2027') + ' • ' + (reg.skUtama || 'BKPDM 020/2026')) + '</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td class="border border-slate-400 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-800">Mata Pelajaran</td>' +
+              '<td class="border border-slate-400 px-2.5 py-1.5 font-semibold text-slate-950">' + U.escapeHtml(meta.mapel || '-') + '</td>' +
+              '<td class="border border-slate-400 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-800">Jenjang / Kls / Fase</td>' +
+              '<td class="border border-slate-400 px-2.5 py-1.5 text-slate-900">' + U.escapeHtml((meta.jenjang || 'SMP') + ' / Kelas ' + (meta.kelas || '-') + ' / Fase ' + (meta.fase || 'D')) + '</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td class="border border-slate-400 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-800">Guru Pengampu</td>' +
+              '<td class="border border-slate-400 px-2.5 py-1.5 text-slate-900">' + U.escapeHtml(meta.teacherName || '-') + '</td>' +
+              '<td class="border border-slate-400 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-800">Alokasi Kalender</td>' +
+              '<td class="border border-slate-400 px-2.5 py-1.5 font-mono text-[10.5px] text-slate-800">' + U.escapeHtml(cal.jpPerWeek + ' JP/mgg (' + cal.meetPerWeek + ' pert × ' + cal.jpMinutes + '\') • S1: ' + cal.s1.jp + ' JP | S2: ' + cal.s2.jp + ' JP') + '</td>' +
+            '</tr>' +
+          '</tbody>' +
+        '</table>' +
+      '</div>'
+    );
+  }
+
+  function buildPreviewTtdHtml(meta, school) {
+    const s = school || {};
+    return (
+      '<div class="mt-8 pt-4 grid grid-cols-2 gap-6 text-xs text-slate-900">' +
+        '<div>' +
+          '<div>Mengetahui,</div>' +
+          '<div class="font-semibold">Kepala Sekolah</div>' +
+          '<div class="h-14"></div>' +
+          '<div class="font-bold underline">' + U.escapeHtml(s.kepsek || '-') + '</div>' +
+          '<div class="text-[11px] text-slate-700">NIP. ' + U.escapeHtml(s.kepsekNip || '-') + '</div>' +
+        '</div>' +
+        '<div>' +
+          '<div>' + U.escapeHtml((s.city || 'Kota') + ', Tahun Ajaran ' + (meta.year || s.year || '2026/2027')) + '</div>' +
+          '<div class="font-semibold">Guru Mata Pelajaran</div>' +
+          '<div class="h-14"></div>' +
+          '<div class="font-bold underline">' + U.escapeHtml(meta.teacherName || '-') + '</div>' +
+          '<div class="text-[11px] text-slate-700">NIP. ' + U.escapeHtml(meta.teacherNip || '-') + '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function buildPromesPreviewSemesterHtml(semNum, semLabel, months, alloc) {
+    const st = alloc.stats;
+    const statusBg = {
+      STS: 'background:#fde047;color:#713f12;',
+      ASAS: 'background:#93c5fd;color:#1e3a8a;',
+      LB: 'background:#fca5a5;color:#7f1d1d;',
+      KG: 'background:#cbd5e1;color:#334155;'
+    };
+    const statusShort = { STS: 'ST', ASAS: 'AS', LB: 'LB', KG: 'KG' };
+
+    const monthHeaders = (months || []).map(function (m, mIdx) {
+      const bg = mIdx % 2 === 0 ? '#1e3a8a' : '#0f766e';
+      const title = String(m.month || ('BLN ' + (mIdx + 1))).toUpperCase().replace(/\s+\d{4}$/, '');
+      return '<th colspan="5" style="background:' + bg + ';color:#fff;" class="border border-slate-500 px-1 py-1 text-center font-bold text-[10px]">' + U.escapeHtml(title) + '</th>';
+    }).join('');
+
+    let weekHeaders = '';
+    for (let mIdx = 0; mIdx < (months || []).length; mIdx++) {
+      for (let w = 1; w <= 5; w++) {
+        weekHeaders += '<th class="border border-slate-400 bg-slate-100 text-slate-800 px-0.5 py-0.5 text-center font-mono text-[9px] w-5">' + w + '</th>';
+      }
+    }
+
+    const rowsHtml = (alloc.items || []).map(function (it, idx) {
+      let cells = '';
+      for (let sIdx = 0; sIdx < alloc.slots.length; sIdx++) {
+        const sl = alloc.slots[sIdx];
+        const jpHere = it.weekAlloc[sIdx] || 0;
+        if (sl.status === 'EF') {
+          if (jpHere > 0) {
+            const bg = it.colorAlt ? '#6ee7b7' : '#86efac';
+            cells += '<td style="background:' + bg + ';color:#052e16;" class="border border-slate-400 text-center font-mono font-bold text-[9.5px] px-0.5 py-1">' + jpHere + '</td>';
+          } else {
+            cells += '<td class="border border-slate-300 text-center text-slate-300 text-[9px]">·</td>';
+          }
+        } else {
+          const sty = statusBg[sl.status] || statusBg.LB;
+          const lbl = idx === 0 ? (statusShort[sl.status] || sl.status) : '';
+          cells += '<td style="' + sty + '" class="border border-slate-400 text-center font-mono font-bold text-[8.5px] px-0.5">' + lbl + '</td>';
+        }
+      }
+
+      return '<tr class="hover:bg-slate-50/70">' +
+        '<td class="border border-slate-400 px-1 py-1 text-center font-mono text-[10px]">' + (idx + 1) + '</td>' +
+        '<td class="border border-slate-400 px-1.5 py-1 text-center font-mono font-bold text-[10px] whitespace-nowrap">' + U.escapeHtml(it.kode) + '</td>' +
+        '<td class="border border-slate-400 px-2 py-1 text-[10.5px] min-w-[180px]">' +
+          '<div class="font-semibold text-slate-900">' + U.escapeHtml(it.materi) + '</div>' +
+          ((it.tp && it.tp !== it.materi) ? '<div class="text-[9.5px] text-slate-600">' + U.escapeHtml(it.tp) + '</div>' : '') +
+        '</td>' +
+        '<td class="border border-slate-400 px-1 py-1 text-center font-mono text-[9.5px] whitespace-nowrap">' + it.pertemuan + '<br/><span class="text-slate-500">' + U.escapeHtml(it.pertRange) + '</span></td>' +
+        '<td class="border border-slate-400 px-1 py-1 text-center font-mono text-[9.5px] whitespace-nowrap">' + U.escapeHtml(it.jpPerPertLabel) + '</td>' +
+        '<td class="border border-slate-400 px-1 py-1 text-center font-mono font-bold text-[10px]">' + it.jp + '</td>' +
+        cells +
+      '</tr>';
+    }).join('');
+
+    let totalCells = '';
+    for (let sIdx = 0; sIdx < alloc.slots.length; sIdx++) {
+      const sl = alloc.slots[sIdx];
+      if (sl.status === 'EF') {
+        totalCells += '<td style="background:#bbf7d0;color:#052e16;" class="border border-slate-400 text-center font-mono font-bold text-[9.5px] py-1">' + sl.totalJpAssigned + '</td>';
+      } else {
+        const sty = statusBg[sl.status] || statusBg.LB;
+        totalCells += '<td style="' + sty + '" class="border border-slate-400 text-center font-mono font-bold text-[8.5px] py-1">' + (statusShort[sl.status] || sl.status) + '</td>';
+      }
+    }
+
+    return (
+      '<div class="mt-4 space-y-2">' +
+        '<h2 class="text-xs sm:text-sm font-bold text-slate-900 border-l-4 border-indigo-800 pl-2.5 py-0.5">' + U.escapeHtml(semLabel) + '</h2>' +
+        '<div class="overflow-x-auto border border-slate-400 rounded">' +
+          '<table class="w-full border-collapse text-left">' +
+            '<thead>' +
+              '<tr>' +
+                '<th rowspan="2" class="border border-slate-500 bg-slate-800 text-white px-1 py-1 text-center text-[10px]">No</th>' +
+                '<th rowspan="2" class="border border-slate-500 bg-slate-800 text-white px-1.5 py-1 text-center text-[10px]">Kode</th>' +
+                '<th rowspan="2" class="border border-slate-500 bg-slate-800 text-white px-2 py-1 text-center text-[10px]">Tujuan Pembelajaran / Materi Pokok</th>' +
+                '<th rowspan="2" class="border border-slate-500 bg-slate-800 text-white px-1 py-1 text-center text-[10px]">Pert.</th>' +
+                '<th rowspan="2" class="border border-slate-500 bg-slate-800 text-white px-1 py-1 text-center text-[10px]">JP/P</th>' +
+                '<th rowspan="2" class="border border-slate-500 bg-slate-800 text-white px-1 py-1 text-center text-[10px]">JP</th>' +
+                monthHeaders +
+              '</tr>' +
+              '<tr>' + weekHeaders + '</tr>' +
+            '</thead>' +
+            '<tbody>' +
+              rowsHtml +
+              '<tr class="bg-slate-200 font-bold text-slate-900">' +
+                '<td colspan="3" class="border border-slate-400 px-2 py-1.5 text-right text-[10px]">JUMLAH TOTAL SEMESTER ' + semNum + ' (' + st.efWeeks + ' Mgg EF × ' + st.jpPerWeek + ' JP)</td>' +
+                '<td class="border border-slate-400 px-1 py-1.5 text-center font-mono text-[10px]">' + st.totalSemMeetings + '</td>' +
+                '<td class="border border-slate-400 px-1 py-1.5 text-center font-mono text-[9.5px]">' + U.escapeHtml(st.meetPatternLabel) + '</td>' +
+                '<td class="border border-slate-400 px-1 py-1.5 text-center font-mono text-[10px]">' + st.totalSemJp + '</td>' +
+                totalCells +
+              '</tr>' +
+            '</tbody>' +
+          '</table>' +
+        '</div>' +
+        '<div class="flex flex-wrap gap-1.5 text-[10px]">' +
+          '<span class="promes-chip promes-chip-ef">Hijau = EF (' + st.efWeeks + ' mgg)</span>' +
+          '<span class="promes-chip promes-chip-sts">Kuning = STS (' + st.stsWeeks + ')</span>' +
+          '<span class="promes-chip promes-chip-asas">Biru = ASAS (' + st.asasWeeks + ')</span>' +
+          '<span class="promes-chip promes-chip-lb">Merah = Libur (' + st.lbWeeks + ')</span>' +
+          '<span class="promes-chip promes-chip-kg">Abu = Kegiatan (' + st.kgWeeks + ')</span>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function buildRenderedBlocksPreviewHtml(blocks) {
+    let html = '';
+    let figCounter = 0;
+
+    (blocks || []).forEach(function (b) {
+      if (!b || !b.type) return;
+
+      if (b.type === 'heading') {
+        const cleanH = (AG.exporterCore && AG.exporterCore.stripMarkdownInline)
+          ? AG.exporterCore.stripMarkdownInline(b.text)
+          : b.text;
+        if (b.level === 1) {
+          html += '<h1 class="text-base sm:text-lg font-extrabold text-center uppercase text-slate-950 border-b-2 border-slate-900 pb-1.5 mt-2 mb-3">' + U.escapeHtml(cleanH) + '</h1>';
+        } else if (b.level === 2) {
+          html += '<h2 class="text-sm sm:text-[15px] font-bold text-slate-950 border-l-4 border-indigo-800 bg-indigo-50/50 pl-3 pr-2 py-1.5 rounded-r mt-5 mb-2.5">' + U.escapeHtml(cleanH) + '</h2>';
+        } else if (b.level === 3) {
+          html += '<h3 class="text-xs sm:text-[13px] font-bold text-indigo-950 mt-4 mb-1.5 pb-0.5 border-b border-slate-200">' + U.escapeHtml(cleanH) + '</h3>';
+        } else {
+          html += '<h4 class="text-xs font-bold text-slate-800 mt-3 mb-1">' + U.escapeHtml(cleanH) + '</h4>';
+        }
+      } else if (b.type === 'paragraph') {
+        html += '<p class="text-xs sm:text-[13px] leading-relaxed text-slate-800 mb-2.5">' + renderInlineRunsToHtml(b.text) + '</p>';
+      } else if (b.type === 'blockquote') {
+        const qMeta = b.meta ||
+          (AG.visualEngine && typeof AG.visualEngine.classifyBlockquote === 'function'
+            ? AG.visualEngine.classifyBlockquote(b.text)
+            : { label: '', fillHex: 'F8FAFC', accentHex: '1E3A8A', italic: false });
+        const qLines = String(b.text || '').split('\n').filter(Boolean).map(function (ln) {
+          return '<p class="mb-1 last:mb-0">' + renderInlineRunsToHtml(ln) + '</p>';
+        }).join('');
+        html +=
+          '<div style="background:#' + (qMeta.fillHex || 'F8FAFC') + ';border-left:4px solid #' + (qMeta.accentHex || '1E3A8A') + ';" ' +
+            'class="rounded-r-lg border border-slate-200 px-3.5 py-2.5 my-3 text-xs sm:text-[12.5px] leading-relaxed text-slate-800 ' + (qMeta.italic ? 'italic' : '') + '">' +
+            (qMeta.label
+              ? '<div style="color:#' + (qMeta.accentHex || '1E3A8A') + ';" class="text-[10px] font-extrabold uppercase tracking-wider mb-1 not-italic">' + U.escapeHtml(qMeta.label) + '</div>'
+              : '') +
+            qLines +
+          '</div>';
+      } else if (b.type === 'math-block') {
+        if (b.renderedAsset && b.renderedAsset.dataUrl) {
+          html +=
+            '<div class="my-3 py-2.5 px-3 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-center overflow-x-auto">' +
+              '<img src="' + b.renderedAsset.dataUrl + '" alt="Rumus Matematika/Fisika" style="max-height:140px;" class="object-contain max-w-full" />' +
+            '</div>';
+        } else {
+          const readable = (AG.exporterCore && AG.exporterCore.formatLatexReadable)
+            ? AG.exporterCore.formatLatexReadable(b.tex)
+            : String(b.tex || '');
+          html += '<div class="my-3 py-2.5 px-4 rounded-lg bg-teal-50/60 border border-teal-200 text-center font-serif italic text-sm text-teal-950">' + U.escapeHtml(readable) + '</div>';
+        }
+      } else if (b.type === 'chart' || b.type === 'svg-diagram' || b.type === 'image-prompt') {
+        figCounter++;
+        const kindLabel = b.type === 'chart'
+          ? 'Grafik'
+          : (b.type === 'svg-diagram' ? 'Diagram' : 'Gambar');
+        const capRaw = String(b.caption || (b.renderedAsset && b.renderedAsset.caption) || '').trim();
+        const fullCap = kindLabel + ' ' + figCounter + (capRaw ? ('. ' + capRaw) : '');
+        const isPlaceholderImg = b.type === 'image-prompt' && b.renderedAsset && b.renderedAsset.kind === 'ai-image-placeholder';
+
+        if (b.renderedAsset && b.renderedAsset.dataUrl) {
+          html +=
+            '<figure class="my-4 p-3 rounded-xl border border-slate-200 bg-white shadow-xs flex flex-col items-center">' +
+              '<img src="' + b.renderedAsset.dataUrl + '" alt="' + U.escapeHtml(fullCap) + '" class="max-w-full max-h-[340px] object-contain rounded border border-slate-100" />' +
+              '<figcaption class="mt-2 text-[11px] italic text-slate-600 text-center">' + U.escapeHtml(fullCap) + '</figcaption>' +
+              (isPlaceholderImg
+                ? '<div class="mt-2 flex items-center gap-2">' +
+                    '<button type="button" onclick="renderCurrentStageAiImages()" class="px-3 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold shadow-xs">✨ Generate Foto Ilustrasi AI Nyata</button>' +
+                  '</div>'
+                : '') +
+            '</figure>';
+        } else {
+          html +=
+            '<div class="my-3 p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900 text-center">' +
+              '<strong>' + U.escapeHtml(fullCap) + '</strong>' +
+              (b.renderError ? (' — ' + U.escapeHtml(b.renderError)) : '') +
+            '</div>';
+        }
+      } else if (b.type === 'list') {
+        const tag = b.ordered ? 'ol' : 'ul';
+        const listCls = b.ordered ? 'list-decimal' : 'list-disc';
+        html += '<' + tag + ' class="' + listCls + ' pl-5 space-y-1 text-xs sm:text-[13px] leading-relaxed text-slate-800 mb-3">' +
+          (b.items || []).map(function (it) {
+            return '<li>' + renderInlineRunsToHtml(it) + '</li>';
+          }).join('') +
+        '</' + tag + '>';
+      } else if (b.type === 'table') {
+        const colCount = Math.max(1, (b.headers || []).length);
+        const thHtml = (b.headers || []).map(function (h) {
+          const isCenter = AG.exporterCore && AG.exporterCore.isCenterColumnHeader(h);
+          const cleanH = (AG.exporterCore && AG.exporterCore.stripMarkdownInline)
+            ? AG.exporterCore.stripMarkdownInline(h)
+            : h;
+          return '<th class="border border-slate-400 bg-slate-200/80 px-2.5 py-2 font-bold text-slate-900 ' + (isCenter ? 'text-center' : 'text-left') + '">' + U.escapeHtml(cleanH) + '</th>';
+        }).join('');
+
+        const trHtml = (b.rows || []).map(function (row, rIdx) {
+          const rowBg = rIdx % 2 === 1 ? 'bg-slate-50/80' : 'bg-white';
+          let tds = '';
+          for (let cIdx = 0; cIdx < colCount; cIdx++) {
+            const isCenter = AG.exporterCore && AG.exporterCore.isCenterColumnHeader(b.headers[cIdx]);
+            const val = row[cIdx] != null ? row[cIdx] : '';
+            tds += '<td class="border border-slate-400 px-2.5 py-1.5 align-top ' + (isCenter ? 'text-center' : 'text-left') + '">' + renderInlineRunsToHtml(val) + '</td>';
+          }
+          return '<tr class="' + rowBg + '">' + tds + '</tr>';
+        }).join('');
+
+        html +=
+          '<div class="overflow-x-auto my-3">' +
+            '<table class="w-full border-collapse border border-slate-400 text-[11.5px] leading-snug">' +
+              '<thead><tr>' + thHtml + '</tr></thead>' +
+              '<tbody>' + trHtml + '</tbody>' +
+            '</table>' +
+          '</div>';
+      } else if (b.type === 'code') {
+        html +=
+          '<pre class="my-3 p-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto"><code>' +
+            U.escapeHtml(b.text || '') +
+          '</code></pre>';
+      } else if (b.type === 'hr') {
+        html += '<hr class="my-4 border-t border-slate-300" />';
+      }
+    });
+
+    return html;
+  }
+
+  /**
+   * Merender konten tahap aktif secara visual (bukan script mentah) di Tab Pratinjau Visual,
+   * lengkap dengan MathJax 300 DPI, grafik Chart.js, diagram SVG, ilustrasi AI & PROMES warna.
+   */
+  async function renderLiveVisualPreviewPane() {
+    const canvas = U.$('studio-preview-canvas');
+    if (!canvas) return;
+
+    const myToken = ++previewRenderToken;
+    const stageId = state.currentStageId;
+    const rawMd = String(state.stageDrafts[stageId] || '').trim();
+
+    if (!rawMd) {
+      canvas.innerHTML =
+        '<div class="h-full min-h-[420px] flex flex-col items-center justify-center text-center bg-white rounded-xl border border-dashed border-slate-300 p-8">' +
+          '<div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl font-bold mb-3">📄</div>' +
+          '<div class="text-sm font-bold text-slate-800">Belum Ada Dokumen untuk Ditampilkan</div>' +
+          '<p class="text-xs text-slate-500 mt-1 max-w-md">Klik <strong>Generate dengan Multi-AI</strong> di panel kiri (atau tulis di tab <strong>Editor &amp; Perapian</strong>). Setelah selesai, Modul Ajar lengkap bersintaks, tabel, rumus, grafik &amp; diagram akan langsung tampil visual rapi di sini.</p>' +
+        '</div>';
+      return;
+    }
+
+    canvas.innerHTML =
+      '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500 space-y-2">' +
+        '<div class="inline-block w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>' +
+        '<div>Merender pratinjau visual (tabel, rumus LaTeX, grafik &amp; diagram SVG)...</div>' +
+      '</div>';
+
+    try {
+      const school = state.DB.school || {};
+      const showKop = U.$('toggle-kop-surat') ? Boolean(U.$('toggle-kop-surat').checked) : true;
+      const meta = (AG.exporterCore && typeof AG.exporterCore.buildExportFileMeta === 'function')
+        ? AG.exporterCore.buildExportFileMeta(stageId)
+        : Object.assign({ stageTitle: stageId.toUpperCase(), year: school.year || '2026/2027' }, getActiveContext());
+      const fontCls = school.docFont === 'serif' ? 'font-serif' : 'font-sans';
+
+      let bodyHtml = '';
+
+      if (stageId === 'promes' && AG.exporter && typeof AG.exporter.buildPromesModelFromMarkdown === 'function') {
+        const pm = AG.exporter.buildPromesModelFromMarkdown(rawMd);
+        bodyHtml += '<h1 class="text-base sm:text-lg font-extrabold text-center uppercase text-slate-950 border-b-2 border-slate-900 pb-1.5 mt-1 mb-3">PROGRAM SEMESTER (PROMES)</h1>';
+        bodyHtml += buildPreviewIdentityHtml(meta, school);
+        bodyHtml += buildPromesPreviewSemesterHtml(1, 'A. SEMESTER 1 (GANJIL)', pm.sem1Months, pm.alloc1);
+        bodyHtml += buildPromesPreviewSemesterHtml(2, 'B. SEMESTER 2 (GENAP)', pm.sem2Months, pm.alloc2);
+        if (pm.catatan) {
+          bodyHtml += '<div class="mt-4 p-3 rounded-r-lg border border-teal-200 border-l-4 border-l-teal-700 bg-teal-50/70 text-xs text-teal-950"><strong>Catatan Pelaksanaan:</strong> ' + U.escapeHtml(pm.catatan) + '</div>';
+        }
+        if (pm.tailMarkdown && AG.exporterCore) {
+          const tailBlocks = AG.exporterCore.parseMarkdownToBlocks(pm.tailMarkdown);
+          if (AG.visualEngine && typeof AG.visualEngine.preRenderBlocksForExport === 'function') {
+            await AG.visualEngine.preRenderBlocksForExport(tailBlocks, { autoGenerateMissingImages: false });
+          }
+          bodyHtml += buildRenderedBlocksPreviewHtml(tailBlocks);
+        }
+      } else {
+        const blocks = (AG.exporterCore && typeof AG.exporterCore.parseMarkdownToBlocks === 'function')
+          ? AG.exporterCore.parseMarkdownToBlocks(rawMd)
+          : [{ type: 'paragraph', text: rawMd }];
+
+        if (AG.visualEngine && typeof AG.visualEngine.preRenderBlocksForExport === 'function') {
+          await AG.visualEngine.preRenderBlocksForExport(blocks, { autoGenerateMissingImages: false });
+        }
+
+        if (blocks.length > 0 && blocks[0].type === 'heading' && blocks[0].level === 1) {
+          bodyHtml += buildRenderedBlocksPreviewHtml([blocks[0]]);
+          bodyHtml += buildPreviewIdentityHtml(meta, school);
+          bodyHtml += buildRenderedBlocksPreviewHtml(blocks.slice(1));
+        } else {
+          bodyHtml += '<h1 class="text-base sm:text-lg font-extrabold text-center uppercase text-slate-950 border-b-2 border-slate-900 pb-1.5 mt-1 mb-3">' + U.escapeHtml(String(meta.stageTitle || stageId).toUpperCase()) + '</h1>';
+          bodyHtml += buildPreviewIdentityHtml(meta, school);
+          bodyHtml += buildRenderedBlocksPreviewHtml(blocks);
+        }
+      }
+
+      // Batalkan penulisan DOM jika pengguna sudah berpindah tahap/tab saat async masih berjalan
+      if (myToken !== previewRenderToken || state.studioRightTab !== 'preview') return;
+
+      canvas.innerHTML =
+        '<div class="max-w-[920px] mx-auto bg-white rounded-xl border border-slate-300 shadow-sm p-5 sm:p-8 ' + fontCls + '">' +
+          (showKop ? buildPreviewKopHtml(school) : '') +
+          bodyHtml +
+          (showKop ? buildPreviewTtdHtml(meta, school) : '') +
+        '</div>';
+    } catch (err) {
+      if (myToken !== previewRenderToken) return;
+      console.error('[LiveVisualPreview] Error:', err);
+      canvas.innerHTML =
+        '<div class="bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs text-rose-900">' +
+          '<strong>Gagal merender pratinjau visual:</strong> ' + U.escapeHtml((err && err.message) ? err.message : String(err)) +
+        '</div>';
+    }
+  }
+
   function updateDocMetricsStrip() {
     const md = String(state.stageDrafts[state.currentStageId] || '');
     const trimmed = md.trim();
     const words = trimmed ? trimmed.split(/\s+/).length : 0;
     const tableHits = (trimmed.match(/\n[ \t]*\|(?:[ \t]*:?-{2,}:?[ \t]*\|)+/g) || []).length;
     let visSuffix = '';
-    const renderImgBtn = U.$('btn-render-ai-images');
+    const renderImgBtns = [U.$('btn-render-ai-images'), U.$('btn-preview-render-images')].filter(Boolean);
 
     if (AG.visualEngine && typeof AG.visualEngine.inspectVisualElementsInMarkdown === 'function') {
       const vis = AG.visualEngine.inspectVisualElementsInMarkdown(trimmed);
@@ -743,19 +1212,20 @@
       if (totalFormulas > 0 || totalVisuals > 0) {
         visSuffix = ' • ' + totalFormulas + ' rumus • ' + totalVisuals + ' visual';
       }
-      if (renderImgBtn && !renderImgBtn.disabled) {
+      renderImgBtns.forEach(function (btn) {
+        if (btn.disabled) return;
         const pendingImgs = Math.max(0, vis.imagePrompts - vis.cachedImages);
         if (pendingImgs > 0) {
-          renderImgBtn.textContent = 'Render Ilustrasi AI (' + pendingImgs + ')';
-          renderImgBtn.className = 'px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold';
+          btn.textContent = 'Render Ilustrasi AI (' + pendingImgs + ')';
+          btn.className = 'px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold';
         } else if (vis.imagePrompts > 0) {
-          renderImgBtn.textContent = 'Ilustrasi AI Siap (' + vis.cachedImages + '/' + vis.imagePrompts + ')';
-          renderImgBtn.className = 'px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold';
+          btn.textContent = 'Ilustrasi AI Siap (' + vis.cachedImages + '/' + vis.imagePrompts + ')';
+          btn.className = 'px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold';
         } else {
-          renderImgBtn.textContent = 'Render Ilustrasi AI';
-          renderImgBtn.className = 'px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold';
+          btn.textContent = 'Render Ilustrasi AI';
+          btn.className = 'px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold';
         }
-      }
+      });
     }
 
     U.setText(
@@ -830,7 +1300,7 @@
               '<span class="promes-chip promes-chip-asas">ASAS: ' + (s1.asasWeeks + s2.asasWeeks) + ' mgg</span>' +
               '<span class="promes-chip promes-chip-lb">Libur: ' + (s1.lbWeeks + s2.lbWeeks) + ' mgg</span>' +
             '</div>' +
-            '<p class="text-[11px] text-emerald-900/80">Matriks 36 kolom penuh warna + rincian jadwal pertemuan akan dirender otomatis secara <strong>Landscape</strong> pada DOCX dan PDF.</p>' +
+            '<p class="text-[11px] text-emerald-900/80">Matriks 36 kolom penuh warna + rincian jadwal pertemuan langsung tampil di tab <strong>Pratinjau Visual</strong> dan otomatis <strong>Landscape</strong> pada DOCX dan PDF.</p>' +
           '</div>';
       } catch (_) {}
     }
@@ -874,7 +1344,7 @@
                 '<div class="font-mono font-bold ' + (pendingImgs > 0 ? 'text-amber-700' : 'text-emerald-700') + '">' + vis.cachedImages + '/' + vis.imagePrompts + ' siap</div>' +
               '</div>' +
             '</div>' +
-            '<p class="text-[11px] text-indigo-900/80">Formula <code>$$...$$</code>, grafik <code>chart-json</code>, diagram <code>svg-diagram</code>, dan ilustrasi AI yang sudah dirender akan otomatis tertanam tajam (300 DPI) saat ekspor <strong>DOCX</strong> &amp; <strong>PDF</strong>.</p>' +
+            '<p class="text-[11px] text-indigo-900/80">Formula <code>$$...$$</code>, grafik <code>chart-json</code>, diagram <code>svg-diagram</code>, dan ilustrasi AI tampil langsung di <strong>Pratinjau Visual</strong> serta tertanam tajam (300 DPI) saat ekspor <strong>DOCX</strong> &amp; <strong>PDF</strong>.</p>' +
           '</div>';
       }
     }
@@ -1010,6 +1480,10 @@
       rawEd.value = content;
     }
 
+    if (state.studioRightTab === 'preview') {
+      renderLiveVisualPreviewPane();
+    }
+
     const sumPane = U.$('studio-pane-summary');
     if (sumPane && state.studioRightTab === 'summary') {
       sumPane.innerHTML = buildSummaryPaneHtml();
@@ -1054,12 +1528,25 @@
 
     let inFence = false;
     let inMathBlock = false;
+    let inRawSvg = false;
     while (i < mergedLines.length) {
       const line = mergedLines[i];
       const t = line.trim();
 
       if (t.startsWith(FENCE)) {
         inFence = !inFence;
+        out.push(line);
+        i++;
+        continue;
+      }
+      if (!inFence && /^<svg[\s>]/i.test(t)) {
+        if (!/<\/svg>/i.test(t)) inRawSvg = true;
+        out.push(line);
+        i++;
+        continue;
+      }
+      if (inRawSvg) {
+        if (/<\/svg>/i.test(t)) inRawSvg = false;
         out.push(line);
         i++;
         continue;
@@ -1102,11 +1589,20 @@
 
     let inCodeFence = false;
     let inDisplayMath = false;
+    let inSvgBlock = false;
     const cleanedLines = out.map(function (rawLn) {
       const trimmed = rawLn.trim();
       if (trimmed.startsWith(FENCE)) {
         inCodeFence = !inCodeFence;
         return rawLn.replace(/[ \t]+$/g, '');
+      }
+      if (!inCodeFence && /^<svg[\s>]/i.test(trimmed)) {
+        if (!/<\/svg>/i.test(trimmed)) inSvgBlock = true;
+        return rawLn;
+      }
+      if (inSvgBlock) {
+        if (/<\/svg>/i.test(trimmed)) inSvgBlock = false;
+        return rawLn;
       }
       if (!inCodeFence && trimmed.startsWith('$$')) {
         if (!(trimmed.length > 4 && trimmed.endsWith('$$'))) {
@@ -1126,7 +1622,7 @@
       const boldHeading = ln.match(/^\*\*([A-Z0-9][^*\n]{2,90})\*\*:?$/);
       if (boldHeading) {
         const inner = boldHeading[1].trim();
-        if (/^([A-G]\.|[IVX]+\.|MODUL\s+AJAR|BAGIAN\s+|PAKET\s+|SEMESTER\s+|KISI-KISI|KUNCI\s+JAWABAN|RUBRIK)/i.test(inner)) {
+        if (/^([A-H]\.|[IVX]+\.|MODUL\s+AJAR|BAGIAN\s+|PAKET\s+|SEMESTER\s+|KISI-KISI|KUNCI\s+JAWABAN|RUBRIK)/i.test(inner)) {
           return '## ' + inner;
         }
       }
@@ -1238,7 +1734,10 @@
       return;
     }
     const ed = U.$('doc-raw-editor');
-    const md = ed ? ed.value : (state.stageDrafts[state.currentStageId] || '');
+    if (ed && state.studioRightTab === 'editor' && state.currentStageId) {
+      state.stageDrafts[state.currentStageId] = ed.value;
+    }
+    const md = String(state.stageDrafts[state.currentStageId] || '');
     const info = AG.visualEngine.inspectVisualElementsInMarkdown(md);
 
     if (!info.imagePrompts) {
@@ -1246,21 +1745,22 @@
       return;
     }
     if (info.cachedImages >= info.imagePrompts) {
-      U.showToast('Seluruh ' + info.imagePrompts + ' ilustrasi AI sudah ter-render di cache dan siap diekspor ke DOCX & PDF!', 'success');
+      U.showToast('Seluruh ' + info.imagePrompts + ' ilustrasi AI sudah ter-render di cache dan tampil di Pratinjau, DOCX & PDF!', 'success');
+      renderDesignStudioPanel();
       return;
     }
 
-    const btn = U.$('btn-render-ai-images');
+    const btns = [U.$('btn-render-ai-images'), U.$('btn-preview-render-images')].filter(Boolean);
     const pending = info.imagePrompts - info.cachedImages;
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'Merender 0/' + pending + '...';
-    }
+    btns.forEach(function (b) {
+      b.disabled = true;
+      b.textContent = 'Merender 0/' + pending + '...';
+    });
     U.showToast('Merender ' + pending + ' ilustrasi edukatif AI...', 'info');
 
     try {
       const res = await AG.visualEngine.renderAllPendingAiImagesInMarkdown(md, function (idx, total, label) {
-        if (btn) btn.textContent = 'Merender ' + idx + '/' + total + '...';
+        btns.forEach(function (b) { b.textContent = 'Merender ' + idx + '/' + total + '...'; });
         if (AG.gemini && typeof AG.gemini.appendAiLog === 'function') {
           AG.gemini.appendAiLog('[ILUSTRASI AI] (' + idx + '/' + total + ') ' + label);
         }
@@ -1271,12 +1771,12 @@
       } else if (res.failed.length > 0) {
         U.showToast(res.generated + ' ilustrasi berhasil, ' + res.failed.length + ' gagal (' + res.failed[0].error + ').', 'warning');
       } else {
-        U.showToast(res.generated + ' ilustrasi AI berhasil dirender & siap tertanam di DOCX dan PDF!', 'success');
+        U.showToast(res.generated + ' ilustrasi AI berhasil dirender & langsung tampil di Pratinjau, DOCX, dan PDF!', 'success');
       }
     } catch (err) {
       U.showToast('Gagal merender ilustrasi AI: ' + (err.message || err), 'error');
     } finally {
-      if (btn) btn.disabled = false;
+      btns.forEach(function (b) { b.disabled = false; });
       renderDesignStudioPanel();
     }
   }
@@ -1292,7 +1792,7 @@
     });
   }
 
-  // ---------------------- 7. PEMBANGUN PROMPT 9 TAHAP + PAKET 2 VISUAL ----------------------
+  // ---------------------- 7. PEMBANGUN PROMPT 9 TAHAP + MODUL AJAR A–H BERSINTAKS ----------------------
   function compressContextForPrompt(text, maxChars) {
     if (!text) return '';
     const cleaned = String(text)
@@ -1314,7 +1814,7 @@
       lines.push(
         '- **FORMULA MATEMATIKA & FISIKA (LaTeX):** ' +
         (isStem
-          ? 'WAJIB tuliskan seluruh rumus, persamaan, pecahan, akar, vektor, atau satuan menggunakan LaTeX valid: `$...$` untuk rumus sebaris (mis. `$F = m \\cdot a$`, `$E_k = \\frac{1}{2} m v^2$`) dan blok tersendiri `$$...$$` pada baris baru tanpa indentasi agar dirender tajam 300 DPI di DOCX & PDF.'
+          ? 'WAJIB tuliskan seluruh rumus, persamaan, pecahan, akar, vektor, atau satuan menggunakan LaTeX valid: `$...$` untuk rumus sebaris (mis. `$F = m \\cdot a$`, `$E_k = \\frac{1}{2} m v^2$`) dan blok tersendiri `$$...$$` pada baris baru tanpa indentasi agar dirender tajam 300 DPI di Pratinjau, DOCX & PDF.'
           : 'Apabila materi memuat perhitungan, rumus, atau notasi ilmiah, tuliskan menggunakan sintaks LaTeX `$...$` (sebaris) atau blok `$$...$$` pada baris tersendiri.')
       );
     }
@@ -1330,7 +1830,7 @@
 
     if (prefs.enableQuotations !== false) {
       lines.push(
-        '- **KOTAK STIMULUS, RUMUS & KUTIPAN (QUOTATIONS):** Gunakan blockquote berlabel di kolom 0 agar otomatis tampil dalam kotak berwarna resmi di DOCX & PDF: `> **STIMULUS:** ...` untuk wacana kasus/soal HOTS, `> **RUMUS PENTING:** ...` untuk kotak konsep kunci, dan `> **KUTIPAN:** "..." — Tokoh` untuk kutipan inspiratif.'
+        '- **KOTAK STIMULUS, RUMUS & KUTIPAN (QUOTATIONS):** Gunakan blockquote berlabel di kolom 0 agar otomatis tampil dalam kotak berwarna resmi di Pratinjau, DOCX & PDF: `> **STIMULUS:** ...` untuk wacana kasus/soal HOTS, `> **RUMUS PENTING:** ...` untuk kotak konsep kunci, dan `> **KUTIPAN:** "..." — Tokoh` untuk kutipan inspiratif.'
       );
     }
 
@@ -1856,7 +2356,9 @@
 
     try {
       await executeSingleStageTask(state.currentStageId, { preferredKeyOffset: 0 });
-      U.showToast('Dokumen ' + (stObj ? stObj.short : '') + ' selesai disusun & tersimpan otomatis!', 'success');
+      // Otomatis tampilkan Pratinjau Visual agar hasil langsung terlihat rapi (bukan script mentah)
+      setStudioRightTab('preview');
+      U.showToast('Dokumen ' + (stObj ? stObj.short : '') + ' selesai disusun & ditampilkan pada Pratinjau Visual!', 'success');
     } catch (err) {
       if (AG.gemini && typeof AG.gemini.appendAiLog === 'function') {
         AG.gemini.appendAiLog('ERROR: ' + (err.message || err));
@@ -2012,6 +2514,9 @@
       }
 
       if (!state.userAbortedChain) {
+        if (succeeded.length > 0) {
+          setStudioRightTab('preview');
+        }
         if (failed.length === 0) {
           U.showToast('Selesai! ' + succeeded.length + ' tahap (' + succeeded.join(', ') + ') tuntas & siap ekspor DOCX/PDF/ZIP.', 'success');
         } else if (succeeded.length > 0) {
@@ -2038,8 +2543,7 @@
   /**
    * Titik masuk tombol Parallel Auto-Chain:
    * - Jika seluruh 9 tahap masih kosong -> langsung menyusun 9 tahap penuh (CP → ASAS)
-   * - Jika sebagian tahap sudah terisi (mis. 5 file sudah selesai) -> tawarkan langsung
-   *   "Lanjutkan Sisa Tahap Kosong (Tahap 6–9)" atau "Ulangi Lengkap 9 Tahap"
+   * - Jika sebagian tahap sudah terisi -> tawarkan "Lanjutkan Sisa" atau "Generate Ulang Semua"
    */
   function runBatchChain() {
     if (state.isGenerating) return;
@@ -2145,7 +2649,7 @@
 
   function saveCurrentDocument(silent) {
     const ed = U.$('doc-raw-editor');
-    if (ed && state.currentStageId) {
+    if (ed && state.studioRightTab === 'editor' && state.currentStageId) {
       state.stageDrafts[state.currentStageId] = ed.value;
     }
     saveStageDocumentById(state.currentStageId, Boolean(silent));
@@ -2207,10 +2711,10 @@
     state.stageDrafts[d.stageId] = d.content;
     state.currentStageId = d.stageId;
     if (AG.master) AG.master.switchTab('pipeline');
-    setStudioRightTab('editor');
+    setStudioRightTab('preview');
     renderPipelineStepper();
     renderStagePanel();
-    U.showToast('Dokumen ' + d.stageLabel + ' dimuat ke editor.', 'info');
+    U.showToast('Dokumen ' + d.stageLabel + ' dimuat pada Pratinjau Visual.', 'info');
   }
 
   function deleteArchiveDocument(docId) {
@@ -2226,7 +2730,7 @@
   // ---------------------- 10. AKSI SALIN & EKSPOR DOCX / PDF / ZIP ----------------------
   function copyCurrentDocument() {
     const ed = U.$('doc-raw-editor');
-    const md = ed ? ed.value : (state.stageDrafts[state.currentStageId] || '');
+    const md = (ed && state.studioRightTab === 'editor') ? ed.value : (state.stageDrafts[state.currentStageId] || '');
     if (!md.trim()) { U.showToast('Dokumen masih kosong.', 'warning'); return; }
     if (U.copyTextFallback(md)) U.showToast('Teks dokumen disalin ke clipboard.', 'success');
     else U.showToast('Gagal menyalin teks.', 'error');
@@ -2234,7 +2738,7 @@
 
   function downloadStageDocxById(stageId) {
     const ed = U.$('doc-raw-editor');
-    if (ed && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
+    if (ed && state.studioRightTab === 'editor' && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
     const md = state.stageDrafts[stageId] || '';
     if (!AG.exporter || typeof AG.exporter.exportStageDocx !== 'function') {
       U.showToast('Modul ekspor DOCX (js/06b-export-docx.js) belum dimuat.', 'error');
@@ -2245,7 +2749,7 @@
 
   function downloadStagePdfById(stageId) {
     const ed = U.$('doc-raw-editor');
-    if (ed && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
+    if (ed && state.studioRightTab === 'editor' && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
     const md = state.stageDrafts[stageId] || '';
     if (!AG.exporter || typeof AG.exporter.exportStagePdf !== 'function') {
       U.showToast('Modul ekspor PDF (js/06c-export-pdf.js) belum dimuat.', 'error');
@@ -2264,7 +2768,7 @@
 
   function downloadSelectedZip() {
     const ed = U.$('doc-raw-editor');
-    if (ed && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
+    if (ed && state.studioRightTab === 'editor' && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
     const fmt = U.$('studio-zip-format') ? U.$('studio-zip-format').value : 'both';
     const ids = CONST.PIPELINE_STAGES
       .filter(function (s) {
@@ -2280,7 +2784,7 @@
 
   function downloadAllReadyZip() {
     const ed = U.$('doc-raw-editor');
-    if (ed && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
+    if (ed && state.studioRightTab === 'editor' && state.currentStageId) state.stageDrafts[state.currentStageId] = ed.value;
     const fmt = U.$('studio-zip-format') ? U.$('studio-zip-format').value : 'both';
     const ids = CONST.PIPELINE_STAGES
       .filter(function (s) { return Boolean(state.stageDrafts[s.id] && state.stageDrafts[s.id].trim()); })
@@ -2330,6 +2834,7 @@
     renderStagePanel: renderStagePanel,
     mountDesignStudioShell: mountDesignStudioShell,
     setStudioRightTab: setStudioRightTab,
+    renderLiveVisualPreviewPane: renderLiveVisualPreviewPane,
     renderDesignStudioPanel: renderDesignStudioPanel,
     autoTidyStageMarkdown: autoTidyStageMarkdown,
     tidyCurrentStageDocument: tidyCurrentStageDocument,
@@ -2354,6 +2859,7 @@
     selectPipelineStage: selectPipelineStage,
     goToNextStage: goToNextStage,
     setStudioRightTab: setStudioRightTab,
+    renderLiveVisualPreviewPane: renderLiveVisualPreviewPane,
     tidyCurrentStageDocument: tidyCurrentStageDocument,
     tidyAllStageDocuments: tidyAllStageDocuments,
     insertEditorSnippet: insertEditorSnippet,

@@ -1,0 +1,2053 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AdminGuru Pro 2026 — Studio Desain Perangkat Ajar</title>
+  <link id="app-favicon" rel="icon" type="image/png" href="" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Font: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- SheetJS untuk Import & Export Excel (.xlsx) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Konfigurasi Tailwind -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#4f46e5',
+              600: '#4338ca',
+              700: '#3730a3',
+              900: '#1e1b4b'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Stylesheet Terpisah (Ringan untuk Studio Desain & Perapian Dokumen) -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== NOTIFIKASI TOAST ==================== -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- ==================== MODAL DIALOG GLOBAL ==================== -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4">
+    <div id="modal-box" class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+        <h3 id="modal-title" class="font-semibold text-slate-900 text-sm">Dialog</h3>
+        <button type="button" onclick="closeModal()" class="p-1 rounded-md text-slate-500 hover:bg-slate-200 hover:text-slate-900" aria-label="Tutup dialog">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto text-sm"></div>
+      <div id="modal-footer" class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- ==================== HALAMAN LOGIN ==================== -->
+  <section id="login-view" class="min-h-screen flex items-center justify-center p-4 bg-slate-100">
+    <div class="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-7">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-5 gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="login-brand-logo-wrap" class="w-11 h-11 rounded-xl bg-indigo-600 text-white font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden border border-indigo-200 shadow-xs" title="Otomatis mengikuti Logo Sekolah (Kanan Kop)">
+            <img id="login-brand-logo-img" alt="Logo Sekolah" class="hidden w-full h-full object-contain p-1 bg-white" />
+            <span id="login-brand-logo-fallback">AG</span>
+          </div>
+          <div class="min-w-0">
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 mb-1">
+              KURIKULUM 2026/2027 • BKPDM 020/2026
+            </span>
+            <h1 class="text-xl font-bold text-slate-900 tracking-tight truncate">AdminGuru Pro</h1>
+            <p class="text-xs text-slate-500 mt-0.5 truncate">Studio Desain Perangkat Ajar &amp; Multi-AI</p>
+          </div>
+        </div>
+        <div id="login-db-badge" class="shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+          Memuat...
+        </div>
+      </div>
+
+      <form id="login-form" class="space-y-4" onsubmit="if (typeof handleLoginSubmit === 'function') { return handleLoginSubmit(event); } event.preventDefault(); return false;">
+        <div>
+          <label for="login-username" class="block text-xs font-semibold text-slate-700 mb-1">Username / NIP</label>
+          <input id="login-username" type="text" required autocomplete="username" placeholder="Masukkan username dari Admin"
+            class="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+        </div>
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <div class="relative">
+            <input id="login-password" type="password" required autocomplete="current-password" placeholder="Masukkan password"
+              class="w-full pl-3.5 pr-16 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+            <button type="button" id="toggle-pass-btn" onclick="toggleLoginPassword()"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 px-1.5 py-0.5 rounded">
+              Lihat
+            </button>
+          </div>
+        </div>
+        <div id="login-error" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+        <button type="submit" id="login-submit-btn"
+          class="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition-colors">
+          Masuk ke Sistem
+        </button>
+      </form>
+
+      <div class="mt-5 pt-4 border-t border-slate-100 text-xs text-slate-500 space-y-2">
+        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+          <div>
+            <span class="font-semibold text-slate-700">Uji Admin:</span>
+            <span class="font-mono ml-1 text-slate-800">admin</span> / <span class="font-mono text-slate-800">admin123</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="fillDemoAccount('admin', 'admin123', false)" class="text-slate-600 hover:text-slate-900 font-medium">Isi</button>
+            <button type="button" onclick="fillDemoAccount('admin', 'admin123', true)" class="text-indigo-600 hover:text-indigo-800 font-semibold">Masuk →</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+          <div>
+            <span class="font-semibold text-slate-700">Uji Guru:</span>
+            <span class="font-mono ml-1 text-slate-800">guru</span> / <span class="font-mono text-slate-800">guru123</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="fillDemoAccount('guru', 'guru123', false)" class="text-slate-600 hover:text-slate-900 font-medium">Isi</button>
+            <button type="button" onclick="fillDemoAccount('guru', 'guru123', true)" class="text-emerald-700 hover:text-emerald-900 font-semibold">Masuk →</button>
+          </div>
+        </div>
+        <p class="pt-1 text-[11px] leading-relaxed text-slate-500">
+          Akun guru dikelola Admin via menu <strong>Daftar Guru &amp; Login</strong>. Ekspor tersedia langsung dalam format <strong>.docx</strong>, <strong>.pdf</strong>, dan paket <strong>.ZIP</strong>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== KERANGKA UTAMA APLIKASI ==================== -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col">
+
+    <!-- Top Header Bar -->
+    <header class="h-14 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between sticky top-0 z-30">
+      <div class="flex items-center gap-3 min-w-0">
+        <button type="button" id="mobile-menu-btn" onclick="toggleMobileSidebar()" class="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100" aria-label="Buka menu">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="app-brand-logo-wrap" class="w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden border border-slate-200" title="Otomatis mengikuti Logo Sekolah (Kanan Kop)">
+            <img id="app-brand-logo-img" alt="Logo Sekolah" class="hidden w-full h-full object-contain p-0.5 bg-white" />
+            <span id="app-brand-logo-fallback">AG</span>
+          </div>
+          <div class="truncate">
+            <div class="text-sm font-bold text-slate-900 leading-tight truncate" id="header-school-name">AdminGuru Pro 2026</div>
+            <div class="text-[11px] text-slate-500 leading-tight truncate" id="header-regulation-short">Kepka BKPDM No. 020/2026 • TA 2026/2027</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <!-- Indikator Firebase Firestore -->
+        <button type="button" onclick="openFirebaseConfigModal()" id="server-status-pill"
+          class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+          title="Klik untuk konfigurasi Firebase Firestore">
+          <span id="server-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span id="server-status-text">Local Ready</span>
+        </button>
+
+        <!-- Status Pool Multi-API Key AI -->
+        <button type="button" onclick="switchTab('apikeys')" id="header-key-pill"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
+          title="Kelola Multi-API Key AI (Gemini, ChatGPT, Claude, OpenRouter, Groq)">
+          <span id="header-key-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span id="header-key-label">0 API Key</span>
+        </button>
+
+        <!-- Info Akun Aktif -->
+        <div class="hidden md:flex flex-col items-end leading-tight pl-2 border-l border-slate-200">
+          <span id="header-user-name" class="text-xs font-semibold text-slate-900">-</span>
+          <span id="header-user-role" class="text-[11px] text-slate-500">-</span>
+        </div>
+
+        <button type="button" onclick="logoutUser()"
+          class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors">
+          Keluar
+        </button>
+      </div>
+    </header>
+
+    <!-- Area Utama: Sidebar Kiri + Konten Kanan -->
+    <div class="flex flex-1 min-h-0 relative">
+
+      <!-- Backdrop Sidebar Mobile -->
+      <div id="sidebar-backdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/40 z-30 hidden lg:hidden"></div>
+
+      <!-- Sidebar Navigasi -->
+      <aside id="app-sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-60 bg-white border-r border-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+        <div class="p-3 space-y-1 flex-1 overflow-y-auto">
+          <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Workspace Administrasi</div>
+          <button type="button" data-tab="pipeline" onclick="switchTab('pipeline')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>1. Desain Perangkat AI</span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">9 Tahap</span>
+          </button>
+          <button type="button" data-tab="archive" onclick="switchTab('archive')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>2. Arsip Dokumen</span>
+            <span id="nav-count-docs" class="text-[10px] font-mono text-slate-500">0</span>
+          </button>
+
+          <div class="px-2.5 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Basis Data Akademik</div>
+          <button type="button" data-tab="calendar" onclick="switchTab('calendar')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>3. Kalender &amp; Pertemuan</span>
+            <span id="nav-count-jp" class="text-[10px] font-mono text-slate-500">0 JP</span>
+          </button>
+          <button type="button" data-tab="regulation" onclick="switchTab('regulation')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>4. Regulasi &amp; Master CP</span>
+            <span class="text-[10px] font-mono text-emerald-700">2026</span>
+          </button>
+          <button type="button" data-tab="students" onclick="switchTab('students')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>5. Daftar Murid (XLSX)</span>
+            <span id="nav-count-students" class="text-[10px] font-mono text-slate-500">0</span>
+          </button>
+
+          <div class="px-2.5 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pengaturan &amp; Akses</div>
+          <button type="button" data-tab="apikeys" onclick="switchTab('apikeys')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>6. Multi-API Key AI</span>
+            <span id="nav-count-keys" class="text-[10px] font-mono text-slate-500">0</span>
+          </button>
+          <button type="button" data-tab="school" onclick="switchTab('school')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>7. Identitas Sekolah</span>
+          </button>
+          <button type="button" data-tab="teachers" onclick="switchTab('teachers')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <span>8. Daftar Guru &amp; Login</span>
+            <span id="nav-count-teachers" class="text-[10px] font-mono text-slate-500">0</span>
+          </button>
+        </div>
+
+        <!-- Ringkasan Sidebar -->
+        <div class="p-3 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500 space-y-1.5">
+          <div class="flex justify-between">
+            <span>Acuan CP:</span>
+            <span class="font-semibold text-slate-700">BKPDM 020/2026</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Engine AI:</span>
+            <span class="font-mono text-slate-700" id="sidebar-model-name">gemini-3.8-flash</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Format Ekspor:</span>
+            <span class="font-semibold text-indigo-700">DOCX • PDF • ZIP</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Kontainer Tab Utama -->
+      <main class="flex-1 min-w-0 p-3 sm:p-5 overflow-y-auto">
+
+        <!-- ================================================================== -->
+        <!-- TAB 1: DESAIN PERANGKAT AI (9 TAHAP BERANTAI + STUDIO EKSPOR)      -->
+        <!-- ================================================================== -->
+        <section id="tab-pipeline" class="tab-panel space-y-4">
+
+          <!-- Konteks Perangkat Ajar Aktif -->
+          <div class="bg-white rounded-xl border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Konteks Perangkat Ajar Aktif</h2>
+                <p class="text-xs text-slate-500">Seluruh 9 tahap administrasi saling terhubung (chaining) menggunakan konteks ini, kalender global multi-tahun, dan data murid server.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg cursor-pointer select-none" title="Aktifkan Mode Turbo untuk respons lebih cepat dan padat">
+                  <input id="quick-turbo-toggle" type="checkbox" checked onchange="toggleTurboMode(this.checked)" class="rounded border-amber-300 text-amber-600 focus:ring-amber-500" />
+                  <span>⚡ Mode Turbo</span>
+                </label>
+                <button type="button" onclick="runBatchChain()" id="btn-batch-chain"
+                  class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors">
+                  Parallel Auto-Chain (9 Tahap)
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+              <div class="lg:col-span-2">
+                <div class="flex items-center justify-between gap-1 mb-1">
+                  <label for="ctx-mapel" class="text-[11px] font-semibold text-slate-600">Mata Pelajaran</label>
+                  <span id="ctx-mapel-count-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200" title="Katalog Kemendikdasmen 2026 + Muatan Lokal Jawa Barat">0 Mapel</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <select id="ctx-mapel"
+                    class="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    onchange="if (window.AGIndexEnhance && !AGIndexEnhance.onMapelSelectChange(this)) return; onContextChange();">
+                    <option value="Informatika">Informatika</option>
+                  </select>
+                  <button type="button" onclick="if (window.AGIndexEnhance) AGIndexEnhance.toggleCustomMapelBar();"
+                    class="shrink-0 px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition-colors"
+                    title="Tambah atau kelola Mata Pelajaran Custom">
+                    + Custom
+                  </button>
+                </div>
+                <div id="custom-mapel-inline-bar" class="hidden mt-1.5 p-2 rounded-lg border border-indigo-200 bg-indigo-50/70 space-y-1.5">
+                  <div class="flex items-center gap-1.5">
+                    <input id="custom-mapel-input" type="text" placeholder="Ketik nama mapel custom (mis: Robotika / Tahfidz)..."
+                      onkeydown="if (event.key === 'Enter') { event.preventDefault(); if (window.AGIndexEnhance) AGIndexEnhance.saveCustomMapel(); }"
+                      class="flex-1 min-w-0 px-2.5 py-1 text-xs rounded-md border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                    <button type="button" onclick="if (window.AGIndexEnhance) AGIndexEnhance.saveCustomMapel();"
+                      class="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold">Simpan</button>
+                    <button type="button" onclick="if (window.AGIndexEnhance) AGIndexEnhance.toggleCustomMapelBar(false);"
+                      class="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-medium">Batal</button>
+                  </div>
+                  <div id="custom-mapel-chips" class="hidden flex flex-wrap items-center gap-1 pt-0.5 text-[10px]"></div>
+                </div>
+              </div>
+              <div>
+                <label for="ctx-jenjang" class="block text-[11px] font-semibold text-slate-600 mb-1">Jenjang</label>
+                <select id="ctx-jenjang" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" onchange="if (window.AGIndexEnhance) AGIndexEnhance.onJenjangSelectChange(); syncFaseFromJenjang(); onContextChange();">
+                  <option value="PAUD">PAUD / TK</option>
+                  <option value="SD">SD / MI</option>
+                  <option value="SMP" selected>SMP / MTs</option>
+                  <option value="SMA">SMA / MA</option>
+                  <option value="SMK">SMK / MAK</option>
+                </select>
+              </div>
+              <div>
+                <label for="ctx-kelas" class="block text-[11px] font-semibold text-slate-600 mb-1">Kelas / Rombel</label>
+                <input id="ctx-kelas" type="text" value="VII" placeholder="Misal: VII / X / 4A"
+                  class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" onchange="syncFaseFromJenjang(); onContextChange();" />
+              </div>
+              <div>
+                <label for="ctx-fase" class="block text-[11px] font-semibold text-slate-600 mb-1">Fase CP</label>
+                <select id="ctx-fase" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" onchange="onContextChange()">
+                  <option value="Fondasi">Fase Fondasi</option>
+                  <option value="A">Fase A (Kls 1-2)</option>
+                  <option value="B">Fase B (Kls 3-4)</option>
+                  <option value="C">Fase C (Kls 5-6)</option>
+                  <option value="D" selected>Fase D (Kls 7-9)</option>
+                  <option value="E">Fase E (Kls 10)</option>
+                  <option value="F">Fase F (Kls 11-12)</option>
+                </select>
+              </div>
+              <div>
+                <label for="ctx-rombel-filter" class="block text-[11px] font-semibold text-slate-600 mb-1">Rombel Murid (DB)</label>
+                <select id="ctx-rombel-filter" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" onchange="updateContextStudentSummary()">
+                  <option value="ALL">Semua Murid</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Baris Ringkasan Live -->
+            <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-slate-600">
+              <span><strong>Guru:</strong> <span id="ctx-teacher-display">-</span></span>
+              <span><strong>Kalender:</strong> <span id="ctx-calendar-summary" class="font-mono text-indigo-700">-</span></span>
+              <span><strong>Murid Terkait:</strong> <span id="ctx-student-summary" class="font-mono text-emerald-700">0 siswa</span></span>
+              <span><strong>Acuan:</strong> <span id="ctx-reg-summary" class="text-slate-700">Kepka BKPDM No. 020/2026</span></span>
+            </div>
+          </div>
+
+          <!-- Stepper Horizontal 9 Tahap -->
+          <div class="bg-white rounded-xl border border-slate-200 p-2.5 overflow-x-auto">
+            <div id="pipeline-stepper" class="flex items-center gap-1.5 min-w-max"></div>
+          </div>
+
+          <!-- Panel Konfigurasi Tahap (Kiri) + Studio Editor & Pusat Ekspor (Kanan) -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+
+            <!-- Kolom Kiri: Pengaturan Tahap & Aksi Multi-AI -->
+            <div class="xl:col-span-4 bg-white rounded-xl border border-slate-200 p-4 space-y-3.5">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2">
+                <div class="min-w-0">
+                  <span id="stage-badge" class="text-[10px] font-mono font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">TAHAP 1 DARI 9</span>
+                  <h3 id="stage-title" class="text-sm font-bold text-slate-900 mt-0.5 truncate">Capaian Pembelajaran (CP)</h3>
+                </div>
+                <span id="stage-saved-indicator" class="shrink-0 text-[11px] font-medium text-slate-400">Belum dibuat</span>
+              </div>
+
+              <p id="stage-desc" class="text-xs text-slate-600 leading-relaxed"></p>
+
+              <!-- Sumber Data Chaining -->
+              <div id="stage-deps-box" class="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px] space-y-1">
+                <div class="font-semibold text-slate-700">Sumber Data Terinjeksi ke Prompt:</div>
+                <ul id="stage-deps-list" class="space-y-0.5 text-slate-600"></ul>
+              </div>
+
+              <!-- Input Dinamis Khusus Tahap Aktif (Modul / LKPD / Quiz / ASAS + Pengayaan Visual) -->
+              <div id="stage-dynamic-inputs" class="space-y-3"></div>
+
+              <!-- Instruksi Tambahan Guru -->
+              <div>
+                <label for="stage-custom-notes" class="block text-[11px] font-semibold text-slate-700 mb-1">Instruksi Tambahan / Fokus Materi (Opsional)</label>
+                <textarea id="stage-custom-notes" rows="3" placeholder="Misal: Fokus Bab 2 Gerak Lurus / Algoritma, pendekatan Deep Learning (Mindful, Meaningful, Joyful), konteks kearifan lokal..."
+                  class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+              </div>
+
+              <!-- Tombol Aksi Utama -->
+              <div class="space-y-2 pt-1">
+                <div class="flex items-center gap-2">
+                  <button type="button" id="btn-generate-stage" onclick="generateCurrentStage()"
+                    class="flex-1 py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors">
+                    <span id="btn-generate-spinner" class="hidden w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></span>
+                    <span id="btn-generate-text">Generate dengan Multi-AI</span>
+                  </button>
+                  <button type="button" id="btn-abort-generate" onclick="abortActiveGeneration()"
+                    class="hidden py-2.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-colors" title="Hentikan proses AI yang sedang berjalan">
+                    Stop
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" onclick="saveCurrentDocument(false)"
+                    class="py-2 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-800 font-semibold text-xs">
+                    Simpan ke Server
+                  </button>
+                  <button type="button" onclick="goToNextStage()"
+                    class="py-2 px-3 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs">
+                    Lanjut Tahap Berikut →
+                  </button>
+                </div>
+              </div>
+
+              <!-- Log Telemetri Multi-Key & Streaming -->
+              <div id="ai-execution-log" class="hidden bg-slate-900 text-slate-200 rounded-lg p-2.5 font-mono text-[11px] leading-relaxed max-h-44 overflow-y-auto space-y-0.5"></div>
+            </div>
+
+            <!-- Kolom Kanan: Studio Editor, Cek Mutu, Pengayaan Visual & Pusat Ekspor DOCX/PDF/ZIP -->
+            <div id="studio-right-panel" class="xl:col-span-8 bg-white rounded-xl border border-slate-200 flex flex-col min-h-[600px] overflow-hidden">
+              <div class="p-6 text-xs text-slate-500">Memuat Studio Desain Perangkat Ajar...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 2: ARSIP DOKUMEN SERVER                                        -->
+        <!-- ================================================================== -->
+        <section id="tab-archive" class="tab-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Arsip Dokumen Administrasi Tersimpan (Server)</h2>
+                <p class="text-xs text-slate-500">Semua dokumen CP, ATP, PROTA, PROMES, Silabus, Modul Ajar, LKPD, Quiz, dan ASAS yang telah disimpan siap dibuka atau diunduh kembali.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="archive-zip-format" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                  <option value="both">DOCX + PDF</option>
+                  <option value="docx">Khusus DOCX</option>
+                  <option value="pdf">Khusus PDF</option>
+                </select>
+                <button type="button" onclick="downloadAllArchiveZip()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
+                  Unduh Semua Arsip (.ZIP)
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="archive-search" type="text" placeholder="Cari mapel, judul, guru..." oninput="renderArchiveTable()"
+                  class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                <select id="archive-stage-filter" onchange="renderArchiveTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                  <option value="ALL">Semua Tahap</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 bg-slate-50 text-slate-600">
+                    <th class="py-2.5 px-3 font-semibold">Tahap</th>
+                    <th class="py-2.5 px-3 font-semibold">Mapel / Kelas / Fase</th>
+                    <th class="py-2.5 px-3 font-semibold">Guru Penyusun</th>
+                    <th class="py-2.5 px-3 font-semibold">Diperbarui</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="archive-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 3: KALENDER PENDIDIKAN & JUMLAH PERTEMUAN (DINAMIS MULTI-TAHUN)-->
+        <!-- ================================================================== -->
+        <section id="tab-calendar" class="tab-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+
+            <!-- Header Dinamis + Pemilih Tahun Ajaran Fleksibel -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-sm font-bold text-slate-900">Kalender Pendidikan &amp; Alokasi Pertemuan</h2>
+                  <span id="cal-year-badge" class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-mono font-bold">TA 2026/2027</span>
+                  <span id="cal-global-days-badge" class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-mono font-semibold">365 Hari Global</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">Fleksibel lintas Tahun Ajaran (2025/2026 s.d. 2035/2036+) mengikuti jumlah hari kalender global asli (termasuk Tahun Kabisat 29 Feb) &amp; sinkron otomatis ke ATP, PROTA, dan matriks PROMES.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+                  <button type="button" onclick="stepCalendarAcademicYear(-1)" class="px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100" title="Tahun Ajaran Sebelumnya">◀</button>
+                  <select id="cal-academic-year" onchange="changeCalendarAcademicYear(Number(this.value))" class="px-2 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white focus:outline-none border-x border-slate-200">
+                    <option value="2026">TA 2026/2027</option>
+                    <option value="2027">TA 2027/2028</option>
+                    <option value="2028">TA 2028/2029</option>
+                  </select>
+                  <button type="button" onclick="stepCalendarAcademicYear(1)" class="px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100" title="Tahun Ajaran Berikutnya">▶</button>
+                </div>
+                <button type="button" onclick="resetDefaultCalendar()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700">Reset TA Ini</button>
+                <button type="button" onclick="saveCalendarToServer()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Simpan Kalender</button>
+              </div>
+            </div>
+
+            <!-- Konfigurasi Beban JP, Pola Sekolah & Hari Mengajar Mapel -->
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <div>
+                  <label for="cal-jp-per-week" class="block text-[11px] font-semibold text-slate-600 mb-1">JP per Minggu</label>
+                  <input id="cal-jp-per-week" type="number" min="1" max="20" value="4" onchange="recalcCalendarStats()"
+                    class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono" />
+                </div>
+                <div>
+                  <label for="cal-meet-per-week" class="block text-[11px] font-semibold text-slate-600 mb-1">Pertemuan / Minggu</label>
+                  <input id="cal-meet-per-week" type="number" min="1" max="6" value="2" onchange="recalcCalendarStats()"
+                    class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono" />
+                </div>
+                <div>
+                  <label for="cal-jp-minutes" class="block text-[11px] font-semibold text-slate-600 mb-1">Durasi 1 JP (Menit)</label>
+                  <input id="cal-jp-minutes" type="number" min="25" max="60" value="40" onchange="recalcCalendarStats()"
+                    class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono" />
+                </div>
+                <div>
+                  <label for="cal-school-days" class="block text-[11px] font-semibold text-slate-600 mb-1">Pola Hari Sekolah</label>
+                  <select id="cal-school-days" onchange="setCalendarSchoolDays(Number(this.value))" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                    <option value="5">5 Hari (Senin – Jumat)</option>
+                    <option value="6">6 Hari (Senin – Sabtu)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="cal-calc-mode" class="block text-[11px] font-semibold text-slate-600 mb-1">Basis Hitung Total JP</label>
+                  <select id="cal-calc-mode" onchange="setCalendarCalcMode(this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                    <option value="weekly">Standar Minggu EF (PROMES)</option>
+                    <option value="daily">Presisi Harian Global (Aktual)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Baris Hari Mengajar Mapel -->
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-semibold text-slate-700">Hari Mengajar Mapel Ini:</span>
+                  <div id="cal-teaching-days-wrap" class="flex flex-wrap items-center gap-1"></div>
+                </div>
+                <span class="text-[11px] text-slate-500">Titik biru (<span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-600 align-middle"></span>) pada kalender harian menandai pertemuan aktual mapel Anda.</span>
+              </div>
+            </div>
+
+            <!-- 4 Kartu Ringkasan Statistik Real-Time -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                <span class="text-[10px] font-semibold uppercase text-slate-500 block">Kalender Global (1 Tahun)</span>
+                <span id="cal-stat-global" class="text-xs font-mono font-bold text-slate-900">365 Hr</span>
+              </div>
+              <div class="bg-indigo-50/60 border border-indigo-200 rounded-lg px-3 py-2">
+                <span class="text-[10px] font-semibold uppercase text-indigo-700 block">Semester 1 (Ganjil)</span>
+                <span id="cal-stat-s1" class="text-xs font-mono font-bold text-indigo-900">0 Mgg • 0 Pert • 0 JP</span>
+              </div>
+              <div class="bg-emerald-50/60 border border-emerald-200 rounded-lg px-3 py-2">
+                <span class="text-[10px] font-semibold uppercase text-emerald-700 block">Semester 2 (Genap)</span>
+                <span id="cal-stat-s2" class="text-xs font-mono font-bold text-emerald-900">0 Mgg • 0 Pert • 0 JP</span>
+              </div>
+              <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-white">
+                <span class="text-[10px] font-semibold uppercase text-slate-300 block">Total Alokasi 1 Tahun</span>
+                <span id="cal-stat-total" class="text-xs font-mono font-bold text-emerald-300">0 Pert • 0 JP</span>
+              </div>
+            </div>
+
+            <!-- Switcher Mode Tampilan: Advance Per Hari vs Matriks Mingguan M1–M5 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="cal-mode-btn-daily" onclick="setCalendarViewMode('daily')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm">
+                  Kalender Advance Per Hari (Global)
+                </button>
+                <button type="button" id="cal-mode-btn-weekly" onclick="setCalendarViewMode('weekly')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100">
+                  Matriks Mingguan (M1–M5 • PROMES)
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input id="cal-auto-holidays" type="checkbox" checked onchange="toggleAutoNationalHolidays(this.checked)" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Auto Libur Nasional RI</span>
+                </label>
+                <button type="button" onclick="openCalendarRangeModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold">
+                  + Tandai Rentang Tanggal
+                </button>
+              </div>
+            </div>
+
+            <!-- PANE A: MODE ADVANCE PER HARI (KALENDER GLOBAL RINCI) -->
+            <div id="cal-view-daily-pane" class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-semibold text-slate-600 mr-1">Kuas Klik Tanggal:</span>
+                  <div id="cal-brush-bar" class="flex flex-wrap items-center gap-1"></div>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" id="cal-daily-filter-sem1" onclick="setCalendarDailySemFilter('sem1')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-600 text-white">Sem 1 (6 Bln)</button>
+                  <button type="button" id="cal-daily-filter-sem2" onclick="setCalendarDailySemFilter('sem2')" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-slate-600 border border-slate-300">Sem 2 (6 Bln)</button>
+                  <button type="button" id="cal-daily-filter-all" onclick="setCalendarDailySemFilter('all')" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-slate-600 border border-slate-300">12 Bulan</button>
+                </div>
+              </div>
+
+              <!-- Grid Kalender Bulanan Global (Responsif 1 / 2 / 3 Kolom) -->
+              <div id="calendar-daily-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+
+              <!-- Daftar Libur Nasional & Agenda Kustom Tahun Ajaran Aktif -->
+              <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-slate-800">Hari Libur Nasional &amp; Agenda Tanggal Khusus (Klik untuk Edit)</span>
+                  <span class="text-[10px] text-slate-500">Otomatis diinjeksi ke Prompt AI &amp; Sinkron ke Matriks PROMES</span>
+                </div>
+                <div id="calendar-events-list" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+
+            <!-- PANE B: MODE MATRIKS MINGGUAN (M1–M5 • DIPERTAHANKAN PENUH) -->
+            <div id="cal-view-weekly-pane" class="hidden space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold text-slate-600">Klik sel minggu untuk ubah status:</span>
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">EF = Efektif</span>
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">STS</span>
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-medium">ASAS</span>
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-medium">LB = Libur</span>
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium">KG = Kegiatan</span>
+                </div>
+                <button type="button" onclick="syncWeeklyFromDailyManual()" class="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold">
+                  Sinkronkan dari Kalender Harian
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div class="border border-slate-200 rounded-lg overflow-hidden">
+                  <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-800 flex justify-between">
+                    <span id="cal-s1-heading">Semester 1 (Juli – Desember 2026)</span>
+                    <span class="font-mono text-slate-500">M1 – M5 per Bulan</span>
+                  </div>
+                  <div id="calendar-grid-s1" class="divide-y divide-slate-100"></div>
+                </div>
+
+                <div class="border border-slate-200 rounded-lg overflow-hidden">
+                  <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-800 flex justify-between">
+                    <span id="cal-s2-heading">Semester 2 (Januari – Juni 2027)</span>
+                    <span class="font-mono text-slate-500">M1 – M5 per Bulan</span>
+                  </div>
+                  <div id="calendar-grid-s2" class="divide-y divide-slate-100"></div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label for="cal-notes" class="block text-xs font-semibold text-slate-700 mb-1">Catatan Tanggal Penting / Libur Nasional &amp; Kegiatan Sekolah</label>
+              <textarea id="cal-notes" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 4: REGULASI & MASTER CP (KEPKA BKPDM 020/2026 - UPDATABLE)     -->
+        <!-- ================================================================== -->
+        <section id="tab-regulation" class="tab-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Regulasi Kurikulum Nasional &amp; Acuan CP (Dapat Diperbarui)</h2>
+                <p class="text-xs text-slate-500">Acuan resmi Tahun Ajaran 2026/2027 yang otomatis disuntikkan ke seluruh prompt Multi-AI.</p>
+              </div>
+              <button type="button" onclick="saveRegulationToServer()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+                Simpan Pembaruan Regulasi
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label for="reg-sk-utama" class="block text-xs font-semibold text-slate-700 mb-1">Dasar Hukum CP Terbaru</label>
+                <input id="reg-sk-utama" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 font-medium" />
+              </div>
+              <div>
+                <label for="reg-tanggal" class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Penetapan &amp; Pengumuman</label>
+                <input id="reg-tanggal" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div class="md:col-span-2">
+                <label for="reg-sk-ubah" class="block text-xs font-semibold text-slate-700 mb-1">SK Sebelumnya yang Diubah Sebagian</label>
+                <input id="reg-sk-ubah" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div class="md:col-span-2">
+                <label for="reg-summary" class="block text-xs font-semibold text-slate-700 mb-1">Ringkasan Kebijakan / Penekanan Kurikulum 2026/2027</label>
+                <textarea id="reg-summary" rows="3" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 leading-relaxed"></textarea>
+              </div>
+              <div class="md:col-span-2">
+                <label for="reg-custom-cp" class="block text-xs font-semibold text-slate-700 mb-1">
+                  Teks Resmi CP Mapel/Fase (Opsional — Tempel kutipan langsung dari lampiran Kepka BKPDM 020/2026 atau BSKAP 046/2025 agar AI memproses 100% presisi)
+                </label>
+                <textarea id="reg-custom-cp" rows="6" placeholder="Tempel teks resmi Capaian Pembelajaran mapel Anda di sini jika ingin mengunci redaksi CP persis sesuai lampiran SK..."
+                  class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 font-mono leading-relaxed"></textarea>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 5: DAFTAR MURID (MANUAL & UPLOAD XLSX)                         -->
+        <!-- ================================================================== -->
+        <section id="tab-students" class="tab-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Daftar Murid Terpusat (Tersimpan Server)</h2>
+                <p class="text-xs text-slate-500">Mendukung input manual &amp; import file Excel (<code>.xlsx/.xls/.csv</code> / Dapodik) dengan pemetaan kolom otomatis.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                  Import Excel (.xlsx)
+                  <input id="student-xlsx-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleStudentXlsxUpload(event)" />
+                </label>
+                <button type="button" onclick="exportStudentsToXlsx()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700">Ekspor Excel</button>
+                <button type="button" onclick="openAddStudentModal()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">+ Tambah Murid</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="student-search" type="text" placeholder="Cari nama, NIS/NISN..." oninput="renderStudentsTable()"
+                  class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                <select id="student-rombel-filter" onchange="renderStudentsTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                  <option value="ALL">Semua Kelas / Rombel</option>
+                </select>
+              </div>
+              <div class="flex items-center gap-3 text-xs text-slate-600">
+                <span>Total: <strong id="student-total-badge" class="font-mono text-slate-900">0</strong> murid</span>
+                <button type="button" onclick="confirmClearAllStudents()" class="text-rose-600 hover:text-rose-800 font-medium">Hapus Semua</button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[460px] overflow-y-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold w-10">No</th>
+                    <th class="py-2.5 px-3 font-semibold">NIS / NISN</th>
+                    <th class="py-2.5 px-3 font-semibold">Nama Lengkap</th>
+                    <th class="py-2.5 px-3 font-semibold">L/P</th>
+                    <th class="py-2.5 px-3 font-semibold">Kelas / Rombel</th>
+                    <th class="py-2.5 px-3 font-semibold">Profil Belajar / Catatan</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="students-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 6: MULTI-PROVIDER AI (GEMINI, CHATGPT, CLAUDE & COMPATIBLE)    -->
+        <!-- ================================================================== -->
+        <section id="tab-apikeys" class="tab-panel hidden space-y-4">
+
+          <!-- PANEL A: POOL BERSAMA SEKOLAH (DIKELOLA ADMIN, OTOMATIS DIPAKAI SEMUA GURU) -->
+          <div class="bg-white rounded-xl border border-indigo-200 p-4 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-sm font-bold text-slate-900">Pool API Key Bersama Sekolah (Jatah dari Admin)</h2>
+                  <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">Otomatis untuk Semua Guru</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">API Key yang ditambahkan Admin di sini otomatis dapat dipakai seluruh guru/tenant tanpa menginput key lagi. Guru tetap bebas menambah API Key Pribadi di bawah agar tidak kehabisan jatah.</p>
+              </div>
+            </div>
+
+            <!-- Banner Status Kuota Harian & Ketersediaan Pool Sekolah -->
+            <div id="shared-pool-quota-banner" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              Memuat status Pool Bersama Sekolah...
+            </div>
+
+            <!-- Kontrol & Form Injeksi Khusus Admin (Otomatis disembunyikan untuk akun Guru) -->
+            <div id="shared-pool-admin-controls" class="hidden space-y-3">
+              <!-- Bar Kebijakan & Kuota Harian per Guru -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-indigo-50/60 border border-indigo-200 rounded-lg p-3">
+                <div class="flex flex-col justify-center gap-1.5 text-xs text-slate-800">
+                  <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input id="shared-pool-enabled-check" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                    <span>Aktifkan Pool Bersama Sekolah</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 text-[11px] font-medium text-slate-700 cursor-pointer">
+                    <input id="shared-allow-override-check" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                    <span>Izinkan guru pilih prioritas key</span>
+                  </label>
+                </div>
+                <div>
+                  <label for="shared-daily-limit-input" class="block text-[11px] font-semibold text-slate-700 mb-1">Batas Harian / Guru (0 = Bebas)</label>
+                  <input id="shared-daily-limit-input" type="number" min="0" max="500" value="0"
+                    class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono" />
+                  <p class="text-[10px] text-slate-500 mt-0.5">Isi 0 untuk bebas pakai, atau mis. 15 req/hari.</p>
+                </div>
+                <div>
+                  <label for="shared-default-priority-select" class="block text-[11px] font-semibold text-slate-700 mb-1">Prioritas Default Sekolah</label>
+                  <select id="shared-default-priority-select" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                    <option value="personal-first">Pribadi Guru Dulu → Pool Sekolah</option>
+                    <option value="shared-first">Pool Sekolah Dulu → Pribadi Guru</option>
+                    <option value="parallel-mix">Gabung Paralel (Pribadi + Sekolah)</option>
+                  </select>
+                </div>
+                <div class="flex flex-wrap items-end justify-end gap-1.5">
+                  <button type="button" onclick="saveSharedPoolPolicy()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold">Simpan Kebijakan</button>
+                  <button type="button" onclick="resetSharedUsageQuotaToday()" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold" title="Reset pemakaian harian seluruh guru ke 0">Reset Jatah</button>
+                  <button type="button" onclick="resetAllSharedApiKeyStatus()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-medium">Reset Status</button>
+                  <button type="button" onclick="testAllSharedApiKeys()" class="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold">Uji Semua Sekolah</button>
+                </div>
+              </div>
+
+              <!-- Form Injeksi Satuan & Massal Pool Sekolah -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div class="border border-indigo-200 bg-indigo-50/20 rounded-lg p-3 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-indigo-950">Tambah 1 API Key ke Pool Sekolah (Admin)</span>
+                    <span id="shared-new-key-detected-badge" class="hidden"></span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select id="shared-new-key-provider" onchange="onSharedKeyProviderChange()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                      <option value="auto">Auto-Deteksi dari Prefix Key</option>
+                      <option value="gemini">Google Gemini (AIza / AQ.)</option>
+                      <option value="openai">OpenAI / ChatGPT (sk-proj-...)</option>
+                      <option value="anthropic">Anthropic / Claude (sk-ant-...)</option>
+                      <option value="openrouter">OpenRouter (sk-or-...)</option>
+                      <option value="groq">Groq Cloud (gsk_...)</option>
+                      <option value="compatible">Custom OpenAI-Compatible</option>
+                    </select>
+                    <select id="shared-new-key-model" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono">
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Tercepat)</option>
+                      <option value="gemini-3.6-flash">gemini-3.6-flash (Cepat &amp; Seimbang)</option>
+                      <option value="gemini-3.8-flash">gemini-3.8-flash (Kualitas Tertinggi)</option>
+                      <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ringan)</option>
+                      <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Cadangan Stabil)</option>
+                    </select>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input id="shared-new-key-label" type="text" placeholder="Label (mis: Sekolah Gemini #1)" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+                    <div class="sm:col-span-2 relative">
+                      <input id="shared-new-key-value" type="password" oninput="onSharedKeyInputDetect()" onchange="onSharedKeyInputDetect()" onpaste="setTimeout(onSharedKeyInputDetect, 10)" placeholder="Tempel API Key Sekolah (AIza / sk- / sk-ant- / sk-or- / gsk_)" class="w-full pl-2.5 pr-14 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono" />
+                      <button type="button" id="toggle-shared-key-btn" onclick="toggleSharedKeyVisibility()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-500 hover:text-indigo-600 px-1 py-0.5 rounded">Lihat</button>
+                    </div>
+                  </div>
+                  <div id="shared-new-key-baseurl-wrap" class="hidden">
+                    <input id="shared-new-key-baseurl" type="text" placeholder="Custom Base URL (mis: https://api.deepseek.com/v1)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono" />
+                  </div>
+                  <button type="button" onclick="addSingleSharedApiKey()" class="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold">+ Tambahkan ke Pool Sekolah</button>
+                </div>
+
+                <div class="border border-indigo-200 bg-indigo-50/20 rounded-lg p-3 flex flex-col justify-between space-y-2">
+                  <div class="space-y-2">
+                    <div class="text-xs font-semibold text-indigo-950">Injeksi Massal Pool Sekolah (1 Key per Baris)</div>
+                    <textarea id="shared-bulk-keys-input" rows="3" placeholder="Tempel banyak API Key untuk dibagikan ke seluruh guru/tenant (1 key per baris)..." class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono"></textarea>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[10px] text-slate-500">Hubungkan Firebase (Tab 7) bila guru login dari perangkat berbeda.</span>
+                    <button type="button" onclick="addBulkSharedApiKeys()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Injeksi ke Pool Sekolah</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tabel Pool Bersama Sekolah (Admin: kontrol penuh | Guru: read-only aman) -->
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold">Label &amp; Provider</th>
+                    <th class="py-2.5 px-3 font-semibold">Token</th>
+                    <th class="py-2.5 px-3 font-semibold">Model &amp; Endpoint</th>
+                    <th class="py-2.5 px-3 font-semibold">Status</th>
+                    <th class="py-2.5 px-3 font-semibold">Pemakaian</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Aksi / Ketersediaan</th>
+                  </tr>
+                </thead>
+                <tbody id="shared-apikeys-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- PANEL B: API KEY PRIBADI & PENGATURAN ROUTING MULTI-AI -->
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">API Key Pribadi Anda &amp; Pengaturan Multi-AI (Gemini • ChatGPT • Claude • OpenRouter • Groq)</h2>
+                <p class="text-xs text-slate-500">Key di bawah bersifat <strong>pribadi milik akun Anda sendiri</strong>. Deteksi otomatis dari prefiks (<code>AIza</code>/<code>AQ.</code>, <code>sk-proj-</code>, <code>sk-ant-</code>, <code>sk-or-</code>, <code>gsk_</code>) dengan rotasi paralel &amp; <strong>Cross-Provider Failover</strong>.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="resetAllApiKeyStatus()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700">Reset Status</button>
+                <button type="button" onclick="testAllApiKeys()" class="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold">Uji Semua Key Pribadi</button>
+                <button type="button" onclick="saveApiKeyPoolToServer()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Simpan Pengaturan</button>
+              </div>
+            </div>
+
+            <!-- Peringatan ramah otomatis saat dibuka lewat file:// dan ada key OpenAI/Claude/Groq -->
+            <div id="multi-provider-file-warning" class="hidden rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+              <strong>Info Mode file:// terdeteksi:</strong> API Key <strong>OpenAI (ChatGPT)</strong>, <strong>Claude (Anthropic)</strong>, <strong>OpenRouter</strong>, dan <strong>Groq</strong> menerapkan pemeriksaan CORS ketat di browser. Buka proyek melalui <strong>Live Server VS Code</strong> (<code>http://localhost</code>) atau hosting HTTPS agar seluruh vendor berjalan mulus.
+            </div>
+
+            <!-- Pengaturan Prioritas Sumber Key, Prioritas Provider, Model Default, Strategi & Optimasi -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div>
+                <label for="ai-key-priority-select" class="block text-[11px] font-semibold text-slate-600 mb-1">Prioritas Sumber Key</label>
+                <select id="ai-key-priority-select" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                  <option value="personal-first">Pribadi Dulu → Pool Sekolah</option>
+                  <option value="shared-first">Pool Sekolah Dulu → Pribadi</option>
+                  <option value="parallel-mix">Gabung Paralel (Semua Key)</option>
+                </select>
+              </div>
+              <div>
+                <label for="ai-prefer-provider-select" class="block text-[11px] font-semibold text-slate-600 mb-1">Prioritas Provider</label>
+                <select id="ai-prefer-provider-select" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                  <option value="auto">Otomatis (Campur Semua Key)</option>
+                  <option value="gemini">Utamakan Google Gemini</option>
+                  <option value="openai">Utamakan OpenAI (ChatGPT)</option>
+                  <option value="anthropic">Utamakan Anthropic (Claude)</option>
+                  <option value="openrouter">Utamakan OpenRouter</option>
+                  <option value="groq">Utamakan Groq (Super Cepat)</option>
+                  <option value="compatible">Utamakan Custom API</option>
+                </select>
+              </div>
+              <div>
+                <label for="ai-model-select" class="block text-[11px] font-semibold text-slate-600 mb-1">Model Default Gemini</label>
+                <select id="ai-model-select" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono">
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Tercepat)</option>
+                  <option value="gemini-3.6-flash">gemini-3.6-flash (Seimbang)</option>
+                  <option value="gemini-3.8-flash">gemini-3.8-flash (Tertinggi)</option>
+                  <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ringan)</option>
+                  <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Stabil)</option>
+                </select>
+              </div>
+              <div>
+                <label for="ai-thinking-select" class="block text-[11px] font-semibold text-slate-600 mb-1">Thinking (Gemini 3.x)</label>
+                <select id="ai-thinking-select" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono">
+                  <option value="MINIMAL">MINIMAL (Paling Responsif)</option>
+                  <option value="LOW" selected>LOW (Cepat &amp; Anti-503)</option>
+                  <option value="MEDIUM">MEDIUM (Seimbang)</option>
+                  <option value="HIGH">HIGH (Penalaran Mendalam)</option>
+                </select>
+              </div>
+              <div>
+                <label for="ai-strategy-select" class="block text-[11px] font-semibold text-slate-600 mb-1">Strategi Rotasi Key</label>
+                <select id="ai-strategy-select" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                  <option value="round-robin">Round-Robin (Bagi Beban)</option>
+                  <option value="failover">Failover (Pindah saat 429/503)</option>
+                </select>
+              </div>
+              <div class="flex flex-col justify-center gap-1 text-[11px] text-slate-700">
+                <label class="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                  <input id="ai-cross-provider-check" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Cross-Provider Failover</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                  <input id="ai-autofallback-check" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Auto Model-Fallback</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                  <input id="ai-turbo-check" type="checkbox" checked class="rounded border-slate-300 text-amber-600 focus:ring-amber-500" />
+                  <span>Mode Turbo</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                  <input id="ai-smart-routing-check" type="checkbox" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                  <span>Smart Routing Cepat</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Tambah Single / Massal API Key Pribadi -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div class="border border-slate-200 rounded-lg p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-slate-800">Tambah 1 API Key Pribadi (Auto-Deteksi Vendor)</span>
+                  <span id="new-key-detected-badge" class="hidden"></span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select id="new-key-provider" onchange="onNewKeyProviderChange()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+                    <option value="auto">Auto-Deteksi dari Prefix Key</option>
+                    <option value="gemini">Google Gemini (AIza / AQ.)</option>
+                    <option value="openai">OpenAI / ChatGPT (sk-proj-...)</option>
+                    <option value="anthropic">Anthropic / Claude (sk-ant-...)</option>
+                    <option value="openrouter">OpenRouter (sk-or-...)</option>
+                    <option value="groq">Groq Cloud (gsk_...)</option>
+                    <option value="compatible">Custom OpenAI-Compatible</option>
+                  </select>
+                  <select id="new-key-model" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-mono">
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Tercepat)</option>
+                    <option value="gemini-3.6-flash">gemini-3.6-flash (Cepat &amp; Seimbang)</option>
+                    <option value="gemini-3.8-flash">gemini-3.8-flash (Kualitas Tertinggi)</option>
+                    <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ringan)</option>
+                    <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Cadangan Stabil)</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input id="new-key-label" type="text" placeholder="Label (mis: Pribadi #1)" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300" />
+                  <div class="sm:col-span-2 relative">
+                    <input id="new-key-value" type="password" oninput="onNewKeyInputDetect()" onchange="onNewKeyInputDetect()" onpaste="setTimeout(onNewKeyInputDetect, 10)" placeholder="Tempel API Key Pribadi (AIza / sk- / sk-ant- / sk-or- / gsk_)" class="w-full pl-2.5 pr-14 py-1.5 text-xs rounded-lg border border-slate-300 font-mono" />
+                    <button type="button" id="toggle-new-key-btn" onclick="toggleNewKeyVisibility()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-500 hover:text-indigo-600 px-1 py-0.5 rounded">Lihat</button>
+                  </div>
+                </div>
+                <div id="new-key-baseurl-wrap" class="hidden">
+                  <input id="new-key-baseurl" type="text" placeholder="Custom Base URL (mis: https://api.deepseek.com/v1 atau http://localhost:11434/v1)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 font-mono" />
+                </div>
+                <button type="button" onclick="addSingleApiKey()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold">+ Tambahkan Key Pribadi</button>
+              </div>
+
+              <div class="border border-slate-200 rounded-lg p-3 flex flex-col justify-between space-y-2">
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold text-slate-800">Injeksi Massal Pribadi (1 API Key per Baris)</div>
+                  <textarea id="bulk-keys-input" rows="3" placeholder="Tempel campuran key Gemini (AIza...), ChatGPT (sk-proj-...), Claude (sk-ant-...), OpenRouter (sk-or-...), atau Groq (gsk_...) — 1 key per baris..." class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 font-mono"></textarea>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-[10px] text-slate-500">Catatan: API ChatGPT &amp; Claude memakai saldo API terpisah dari langganan web Plus/Pro.</span>
+                  <button type="button" onclick="addBulkApiKeys()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Injeksi Semua Baris</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tabel API Keys Pribadi -->
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold">Label &amp; Provider</th>
+                    <th class="py-2.5 px-3 font-semibold">API Key (Tersamarkan)</th>
+                    <th class="py-2.5 px-3 font-semibold">Model &amp; Endpoint</th>
+                    <th class="py-2.5 px-3 font-semibold">Status &amp; Diagnosa</th>
+                    <th class="py-2.5 px-3 font-semibold">Pemakaian</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="apikeys-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 7: IDENTITAS SEKOLAH + UPLOAD LOGO DINAS & SEKOLAH             -->
+        <!-- ================================================================== -->
+        <section id="tab-school" class="tab-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Identitas Sekolah, Logo Kop Surat &amp; Sinkronisasi Server</h2>
+                <p class="text-xs text-slate-500">Digunakan otomatis pada Kop Surat resmi, Tanda Tangan Dokumen, serta ekspor MS Word (<code>.docx</code>) dan PDF siap cetak.</p>
+              </div>
+              <button type="button" onclick="saveSchoolToServer()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+                Simpan Identitas Sekolah
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label for="sch-instansi" class="block text-xs font-semibold text-slate-700 mb-1">Instansi / Dinas Pendidikan (Baris 1 Kop)</label>
+                <input id="sch-instansi" type="text" placeholder="Misal: PEMERINTAH DAERAH PROVINSI JAWA BARAT" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div>
+                <label for="sch-instansi-cabang" class="flex items-center justify-between gap-1 text-xs font-semibold text-slate-700 mb-1">
+                  <span>Instansi / Dinas Cabang (Baris 2 Kop)</span>
+                  <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">Opsional</span>
+                </label>
+                <input id="sch-instansi-cabang" type="text" placeholder="Kosongkan jika 1 baris • Mis: CABANG DINAS PENDIDIKAN WILAYAH II" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div class="md:col-span-2">
+                <label for="sch-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Satuan Pendidikan / Sekolah</label>
+                <input id="sch-name" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 font-semibold" />
+              </div>
+              <div>
+                <label for="sch-npsn" class="block text-xs font-semibold text-slate-700 mb-1">NPSN</label>
+                <input id="sch-npsn" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 font-mono" />
+              </div>
+              <div>
+                <label for="sch-city" class="block text-xs font-semibold text-slate-700 mb-1">Kota / Kabupaten</label>
+                <input id="sch-city" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div class="md:col-span-2">
+                <label for="sch-address" class="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap Sekolah</label>
+                <input id="sch-address" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div>
+                <label for="sch-year" class="block text-xs font-semibold text-slate-700 mb-1">Tahun Ajaran Aktif</label>
+                <input id="sch-year" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 font-mono" />
+              </div>
+              <div>
+                <label for="sch-logo-size" class="block text-xs font-semibold text-slate-700 mb-1">Ukuran Logo Kop Surat</label>
+                <select id="sch-logo-size" onchange="updateSchoolLogoPreviews()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
+                  <option value="56">Kecil (56 px)</option>
+                  <option value="72" selected>Standar Resmi (72 px)</option>
+                  <option value="88">Besar (88 px)</option>
+                </select>
+              </div>
+              <div>
+                <label for="sch-kepsek" class="block text-xs font-semibold text-slate-700 mb-1">Nama Kepala Sekolah</label>
+                <input id="sch-kepsek" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+              </div>
+              <div>
+                <label for="sch-kepsek-nip" class="block text-xs font-semibold text-slate-700 mb-1">NIP Kepala Sekolah</label>
+                <input id="sch-kepsek-nip" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 font-mono" />
+              </div>
+            </div>
+
+            <!-- Upload Logo Dinas & Sekolah -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div class="border border-slate-200 rounded-lg p-3.5 bg-slate-50/70 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-bold text-slate-800">Logo Dinas / Pemda (Kiri Kop)</div>
+                    <div class="text-[11px] text-slate-500">PNG transparan / JPG — otomatis dikompresi ringan</div>
+                  </div>
+                  <button type="button" onclick="removeSchoolLogo('logoDinas')" class="text-[11px] text-rose-600 hover:text-rose-800 font-semibold">Hapus</button>
+                </div>
+                <div class="flex items-center gap-3">
+                  <div class="w-16 h-16 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                    <img id="preview-logo-dinas" alt="Logo Dinas" class="hidden w-full h-full object-contain p-1" />
+                    <span id="placeholder-logo-dinas" class="text-[10px] text-slate-400 text-center px-1">Belum ada</span>
+                  </div>
+                  <label class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+                    Unggah Logo Dinas
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden" onchange="handleLogoUpload(event, 'logoDinas')" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="border border-slate-200 rounded-lg p-3.5 bg-slate-50/70 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-bold text-slate-800">Logo Sekolah (Kanan Kop)</div>
+                    <div class="text-[11px] text-slate-500">PNG transparan / JPG — otomatis jadi <strong>Logo Aplikasi</strong> (Header, Login &amp; Tab) + Kop DOCX/PDF</div>
+                  </div>
+                  <button type="button" onclick="removeSchoolLogo('logoSekolah')" class="text-[11px] text-rose-600 hover:text-rose-800 font-semibold">Hapus</button>
+                </div>
+                <div class="flex items-center gap-3">
+                  <div class="w-16 h-16 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                    <img id="preview-logo-sekolah" alt="Logo Sekolah" class="hidden w-full h-full object-contain p-1" />
+                    <span id="placeholder-logo-sekolah" class="text-[10px] text-slate-400 text-center px-1">Belum ada</span>
+                  </div>
+                  <label class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+                    Unggah Logo Sekolah
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden" onchange="handleLogoUpload(event, 'logoSekolah')" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pratinjau Live Kop Surat Resmi (Baris 1 + Baris 2 Cabang Opsional + Logo Kiri & Kanan) -->
+            <div class="border border-slate-200 rounded-lg p-4 bg-white">
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pratinjau Live Kop Surat Resmi (DOCX &amp; PDF)</span>
+                <span id="live-kop-line-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">1 Baris Instansi</span>
+              </div>
+              <div class="border-b-[3px] border-double border-slate-900 pb-2.5 flex items-center justify-between gap-3">
+                <div id="live-kop-dinas-wrap" class="hidden shrink-0">
+                  <img id="live-kop-dinas" alt="Logo Dinas" class="object-contain" style="width:72px;height:72px;" />
+                </div>
+                <div class="flex-1 text-center min-w-0 leading-snug">
+                  <div id="live-kop-baris1" class="text-[11px] uppercase font-semibold text-slate-700 tracking-wide">PEMERINTAH KABUPATEN/KOTA — DINAS PENDIDIKAN</div>
+                  <div id="live-kop-baris2" class="hidden text-[11px] uppercase font-semibold text-slate-700 tracking-wide"></div>
+                  <div id="live-kop-school" class="text-base font-bold uppercase text-slate-900 mt-0.5">NAMA SEKOLAH</div>
+                  <div id="live-kop-address" class="text-[11px] text-slate-600">Alamat Sekolah • NPSN: -</div>
+                </div>
+                <div id="live-kop-sekolah-wrap" class="hidden shrink-0">
+                  <img id="live-kop-sekolah" alt="Logo Sekolah" class="object-contain" style="width:72px;height:72px;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Standar Perapian & Tipografi Ekspor Sekolah (DOCX & PDF) -->
+            <div class="border border-slate-200 rounded-lg p-4 bg-slate-50/60 space-y-3">
+              <div>
+                <div class="text-xs font-bold text-slate-900">Standar Format &amp; Perapian Dokumen Resmi (DOCX &amp; PDF)</div>
+                <p class="text-[11px] text-slate-500">Diterapkan otomatis pada seluruh dokumen yang diunduh (satuan maupun paket .ZIP).</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label for="sch-paper-size" class="block text-[11px] font-semibold text-slate-700 mb-1">Ukuran Kertas</label>
+                  <select id="sch-paper-size" onchange="setPaperSize(this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                    <option value="A4">A4 (210 × 297 mm)</option>
+                    <option value="F4">F4 / Folio (215 × 330 mm)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="sch-paper-orient" class="block text-[11px] font-semibold text-slate-700 mb-1">Orientasi Kertas</label>
+                  <select id="sch-paper-orient" onchange="setPaperOrientation(this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                    <option value="auto">Otomatis (Tabel Lebar → Landscape)</option>
+                    <option value="portrait">Portrait</option>
+                    <option value="landscape">Landscape</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="sch-doc-font" class="block text-[11px] font-semibold text-slate-700 mb-1">Jenis Huruf Resmi</label>
+                  <select id="sch-doc-font" onchange="setDocFont(this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                    <option value="sans">Modern (Calibri / Helvetica)</option>
+                    <option value="serif">Klasik Dinas (Times New Roman)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="sch-doc-density" class="block text-[11px] font-semibold text-slate-700 mb-1">Kepadatan Tata Letak</label>
+                  <select id="sch-doc-density" onchange="setDocDensity(this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                    <option value="compact">Rapat (Hemat Halaman)</option>
+                    <option value="standard" selected>Standar Resmi</option>
+                    <option value="spacious">Lega (Nyaman Dibaca)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Konfigurasi Opsional Firebase Cloud -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div>
+                <div class="text-xs font-bold text-slate-800">Backend Firebase Firestore</div>
+                <div id="firebase-config-status" class="text-[11px] text-slate-500">Mode Penyimpanan Lokal aktif (siap dipakai langsung). Hubungkan proyek Firebase Anda untuk sinkronisasi cloud multi-perangkat.</div>
+              </div>
+              <button type="button" onclick="openFirebaseConfigModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700">
+                Konfigurasi Firebase
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================== -->
+        <!-- TAB 8: DAFTAR GURU & PENGATURAN LOGIN (ADMIN + UPLOAD XLSX)        -->
+        <!-- ================================================================== -->
+        <section id="tab-teachers" class="tab-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Daftar Guru &amp; Manajemen Akun Login (Database Server)</h2>
+                <p class="text-xs text-slate-500">Admin mengatur username, password, dan import massal Excel (<code>.xlsx/.xls/.csv</code>). Guru dapat memperbarui profil pribadinya.</p>
+              </div>
+              <div id="admin-teacher-actions" class="flex flex-wrap items-center gap-2">
+                <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                  Import Excel Guru (.xlsx)
+                  <input id="teacher-xlsx-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleTeacherXlsxUpload(event)" />
+                </label>
+                <button type="button" onclick="exportTeachersToXlsx()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700">Ekspor Excel</button>
+                <button type="button" onclick="openTeacherModal()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">+ Tambah Guru</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <input id="teacher-search" type="text" placeholder="Cari nama guru, NIP, mapel, username..." oninput="renderTeachersTable()"
+                class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none w-full sm:w-72" />
+              <span class="text-xs text-slate-600">Terdaftar: <strong id="teacher-total-badge" class="font-mono text-slate-900">0</strong> akun</span>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold">Nama Guru &amp; NIP</th>
+                    <th class="py-2.5 px-3 font-semibold">Username</th>
+                    <th class="py-2.5 px-3 font-semibold">Peran</th>
+                    <th class="py-2.5 px-3 font-semibold">Mapel / Jenjang / Kelas</th>
+                    <th class="py-2.5 px-3 font-semibold">API Keys</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="teachers-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Modul JavaScript Terpisah (Cara A: Classic Script via window.AG — jalan di file:// & Live Server) -->
+  <script src="js/01-config.js" defer></script>
+  <script src="js/02-core-storage.js" defer></script>
+  <script src="js/03-master-data.js" defer></script>
+  <script src="js/04-gemini-engine.js" defer></script>
+  <script src="js/05-pipeline.js" defer></script>
+  <script src="js/06a-promes-parser.js" defer></script>
+  <script src="js/06b-export-docx.js" defer></script>
+  <script src="js/06c-export-pdf.js" defer></script>
+  <script src="js/06d-export-zip.js" defer></script>
+  <script src="js/06e-visual-math-renderer.js" defer></script>
+  <script src="js/07-main.js" defer></script>
+
+  <!-- Pemeriksa otomatis apabila file di folder js/ gagal dimuat (404 / salah nama / mode Preview 1-file) -->
+  <script>
+    window.addEventListener('DOMContentLoaded', function () {
+      setTimeout(function () {
+        var AG = window.AG || {};
+        var missing = [];
+        if (!AG.CONST || !AG.state) missing.push('js/01-config.js');
+        if (!AG.util || !AG.storage) missing.push('js/02-core-storage.js');
+        if (!AG.master) missing.push('js/03-master-data.js');
+        if (!AG.gemini) missing.push('js/04-gemini-engine.js');
+        if (!AG.pipeline) missing.push('js/05-pipeline.js');
+        if (!AG.main) missing.push('js/07-main.js');
+
+        if (missing.length > 0) {
+          var badge = document.getElementById('login-db-badge');
+          var errBox = document.getElementById('login-error');
+          if (badge) {
+            badge.textContent = 'File JS Kurang';
+            badge.className = 'shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200';
+          }
+          if (errBox) {
+            errBox.innerHTML =
+              '<strong>Login belum aktif karena file skrip tidak ditemukan / error:</strong><br>' +
+              '<code class="font-mono">' + missing.join(', ') + '</code><br>' +
+              'Pastikan seluruh file berada di dalam folder <code>js/</code> sejajar dengan <code>index.html</code> dan nama file persis sama (bukan <code>05-pipelines.js</code>).';
+            errBox.classList.remove('hidden');
+          }
+          var studioPanel = document.getElementById('studio-right-panel');
+          if (studioPanel && !AG.pipeline) {
+            studioPanel.innerHTML =
+              '<div class="p-6 m-4 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-900 space-y-2">' +
+                '<div class="font-bold text-sm">Modul Desain Perangkat AI (js/05-pipeline.js) gagal dimuat</div>' +
+                '<p>Penyebab umum: isi file <code>' + missing.join(', ') + '</code> belum tersimpan versi terbaru atau terdapat error sintaks. Tekan <strong>F12 → Console</strong> untuk melihat baris error lalu lakukan <strong>Ctrl + Shift + R</strong>.</p>' +
+              '</div>';
+          }
+        }
+      }, 150);
+    });
+  </script>
+
+  <!-- Peningkatan Khusus Tampilan index.html:
+       1. Sinkronisasi Otomatis Logo Sekolah (Kanan Kop) -> Logo Aplikasi (Header, Login & Favicon)
+       2. Dropdown Mata Pelajaran Kemendikdasmen 2026 (SD–SMA/SMK) + Mulok & Bahasa Daerah Jawa Barat + Custom
+       3. Instansi / Dinas Cabang Opsional (Baris 2 Kop) + Pratinjau Live Kop Surat Resmi -->
+  <script>
+    (function () {
+      'use strict';
+
+      var CUSTOM_MAPEL_KEY = 'adminguru_pro_2026_custom_mapel_v1';
+      var DB_STORAGE_KEY = 'adminguru_pro_2026_db_v3';
+      var lastValidMapelValue = 'Informatika';
+
+      // Muatan Lokal & Bahasa Daerah Resmi Provinsi Jawa Barat (Pergub Jabar 69/2013 & Disdik Jabar)
+      var MULOK_JABAR_2026 = [
+        'Bahasa dan Sastra Sunda (Mulok Wajib Jabar)',
+        'Bahasa dan Sastra Cirebon / Dermayu (Mulok Jabar)',
+        'Bahasa dan Sastra Melayu Betawi (Mulok Jabar)',
+        'Pendidikan Lingkungan Hidup (PLH) Jawa Barat',
+        'Pendidikan Anti Korupsi (PAK)',
+        'Seni Budaya & Aksara Sunda',
+        'Pendidikan Karakter Gapura Panca Waluya Jabar',
+        'Baca Tulis Al-Qur\'an (BTQ) / Tahfidz'
+      ];
+
+      // Katalog Struktur Kurikulum Kemendikdasmen 2026 (Permendikdasmen 13/2025 & Kepka BKPDM 020/2026)
+      var MAPEL_CATALOG_2026 = {
+        PAUD: {
+          label: 'PAUD / TK',
+          groups: [
+            {
+              title: 'Capaian Pembelajaran Fondasi (Kemendikdasmen 2026)',
+              items: [
+                'Nilai Agama dan Budi Pekerti',
+                'Jati Diri',
+                'Dasar-Dasar Literasi, Matematika, Sains, Teknologi, Rekayasa, dan Seni',
+                'Kokurikuler / Projek Penguatan Profil Lulusan'
+              ]
+            },
+            {
+              title: 'Muatan Lokal & Bahasa Daerah Jawa Barat',
+              items: [
+                'Bahasa dan Sastra Sunda (Pengenalan)',
+                'Bahasa dan Sastra Cirebon (Pengenalan)',
+                'Bahasa dan Sastra Melayu Betawi (Pengenalan)',
+                'Pendidikan Lingkungan Hidup & Budaya Jawa Barat'
+              ]
+            }
+          ]
+        },
+        SD: {
+          label: 'SD / MI',
+          groups: [
+            {
+              title: 'Mapel Wajib SD/MI (Kemendikdasmen 2026)',
+              items: [
+                'Pendidikan Agama Islam dan Budi Pekerti',
+                'Pendidikan Agama Kristen dan Budi Pekerti',
+                'Pendidikan Agama Katolik dan Budi Pekerti',
+                'Pendidikan Agama Hindu dan Budi Pekerti',
+                'Pendidikan Agama Buddha dan Budi Pekerti',
+                'Pendidikan Agama Khonghucu dan Budi Pekerti',
+                'Pendidikan Pancasila',
+                'Bahasa Indonesia',
+                'Matematika',
+                'Ilmu Pengetahuan Alam dan Sosial (IPAS)',
+                'Bahasa Inggris',
+                'Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)',
+                'Seni Musik',
+                'Seni Rupa',
+                'Seni Tari',
+                'Seni Teater'
+              ]
+            },
+            {
+              title: 'Mapel Pilihan & Kebijakan Baru 2026',
+              items: [
+                'Koding dan Kecerdasan Artifisial (KKA)',
+                'Kokurikuler / Projek Penguatan Profil Lulusan'
+              ]
+            },
+            {
+              title: 'Muatan Lokal & Bahasa Daerah Jawa Barat',
+              items: MULOK_JABAR_2026
+            }
+          ]
+        },
+        SMP: {
+          label: 'SMP / MTs',
+          groups: [
+            {
+              title: 'Mapel Wajib SMP/MTs (Kemendikdasmen 2026)',
+              items: [
+                'Pendidikan Agama Islam dan Budi Pekerti',
+                'Pendidikan Agama Kristen dan Budi Pekerti',
+                'Pendidikan Agama Katolik dan Budi Pekerti',
+                'Pendidikan Agama Hindu dan Budi Pekerti',
+                'Pendidikan Agama Buddha dan Budi Pekerti',
+                'Pendidikan Agama Khonghucu dan Budi Pekerti',
+                'Pendidikan Pancasila',
+                'Bahasa Indonesia',
+                'Matematika',
+                'Ilmu Pengetahuan Alam (IPA)',
+                'Ilmu Pengetahuan Sosial (IPS)',
+                'Bahasa Inggris',
+                'Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)',
+                'Informatika',
+                'Seni Musik',
+                'Seni Rupa',
+                'Seni Tari',
+                'Seni Teater',
+                'Prakarya (Budidaya / Kerajinan / Rekayasa / Pengolahan)'
+              ]
+            },
+            {
+              title: 'Mapel Pilihan & Kebijakan Baru 2026',
+              items: [
+                'Koding dan Kecerdasan Artifisial (KKA)',
+                'Bimbingan dan Konseling (BK)',
+                'Kokurikuler / Projek Penguatan Profil Lulusan'
+              ]
+            },
+            {
+              title: 'Muatan Lokal & Bahasa Daerah Jawa Barat',
+              items: MULOK_JABAR_2026
+            }
+          ]
+        },
+        SMA: {
+          label: 'SMA / MA',
+          groups: [
+            {
+              title: 'Mapel Umum & Wajib SMA/MA (Kemendikdasmen 2026)',
+              items: [
+                'Pendidikan Agama Islam dan Budi Pekerti',
+                'Pendidikan Agama Kristen dan Budi Pekerti',
+                'Pendidikan Agama Katolik dan Budi Pekerti',
+                'Pendidikan Agama Hindu dan Budi Pekerti',
+                'Pendidikan Agama Buddha dan Budi Pekerti',
+                'Pendidikan Agama Khonghucu dan Budi Pekerti',
+                'Pendidikan Pancasila',
+                'Bahasa Indonesia',
+                'Matematika',
+                'Ilmu Pengetahuan Alam (IPA Terpadu — Fase E)',
+                'Ilmu Pengetahuan Sosial (IPS Terpadu — Fase E)',
+                'Fisika',
+                'Kimia',
+                'Biologi',
+                'Sosiologi',
+                'Ekonomi',
+                'Geografi',
+                'Sejarah',
+                'Bahasa Inggris',
+                'Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)',
+                'Informatika',
+                'Seni Musik',
+                'Seni Rupa',
+                'Seni Tari',
+                'Seni Teater',
+                'Prakarya dan Kewirausahaan (PKWU)'
+              ]
+            },
+            {
+              title: 'Mapel Pilihan Fase F, Bahasa Asing & KKA 2026',
+              items: [
+                'Koding dan Kecerdasan Artifisial (KKA)',
+                'Matematika Tingkat Lanjut',
+                'Bahasa Indonesia Tingkat Lanjut',
+                'Bahasa Inggris Tingkat Lanjut',
+                'Antropologi',
+                'Bahasa Arab',
+                'Bahasa Jepang',
+                'Bahasa Mandarin',
+                'Bahasa Jerman',
+                'Bahasa Prancis',
+                'Bahasa Korea',
+                'Bimbingan dan Konseling (BK)',
+                'Kokurikuler / Projek Penguatan Profil Lulusan'
+              ]
+            },
+            {
+              title: 'Muatan Lokal & Bahasa Daerah Jawa Barat',
+              items: MULOK_JABAR_2026
+            }
+          ]
+        },
+        SMK: {
+          label: 'SMK / MAK',
+          groups: [
+            {
+              title: 'Kelompok Umum SMK/MAK (Kemendikdasmen 2026)',
+              items: [
+                'Pendidikan Agama Islam dan Budi Pekerti',
+                'Pendidikan Agama Kristen dan Budi Pekerti',
+                'Pendidikan Agama Katolik dan Budi Pekerti',
+                'Pendidikan Agama Hindu dan Budi Pekerti',
+                'Pendidikan Agama Buddha dan Budi Pekerti',
+                'Pendidikan Agama Khonghucu dan Budi Pekerti',
+                'Pendidikan Pancasila',
+                'Bahasa Indonesia',
+                'Matematika',
+                'Bahasa Inggris',
+                'Sejarah',
+                'Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)',
+                'Informatika',
+                'Projek Ilmu Pengetahuan Alam dan Sosial (Projek IPAS)',
+                'Seni Budaya (Musik / Rupa / Tari / Teater)'
+              ]
+            },
+            {
+              title: 'Kelompok Kejuruan & Pilihan 2026',
+              items: [
+                'Koding dan Kecerdasan Artifisial (KKA)',
+                'Dasar-Dasar Program Keahlian',
+                'Konsentrasi Keahlian (Produktif SMK)',
+                'Projek Kreatif dan Kewirausahaan (PKK)',
+                'Praktik Kerja Lapangan (PKL)',
+                'Bahasa Asing Pilihan',
+                'Bimbingan dan Konseling (BK)',
+                'Kokurikuler / Projek Penguatan Profil Lulusan'
+              ]
+            },
+            {
+              title: 'Muatan Lokal & Bahasa Daerah Jawa Barat',
+              items: MULOK_JABAR_2026
+            }
+          ]
+        }
+      };
+
+      // ---------------------- 1. SINKRONISASI LOGO SEKOLAH -> LOGO APLIKASI ----------------------
+      function readSavedLogoSekolah() {
+        try {
+          if (window.AG && AG.state && AG.state.DB && AG.state.DB.school) {
+            return String(AG.state.DB.school.logoSekolah || '').trim();
+          }
+          var raw = localStorage.getItem(DB_STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.school && parsed.school.logoSekolah) {
+              return String(parsed.school.logoSekolah).trim();
+            }
+          }
+        } catch (_) {}
+        return '';
+      }
+
+      function applyLogoToBrandSlot(imgId, fallbackId, wrapId, dataUrl) {
+        var img = document.getElementById(imgId);
+        var fb = document.getElementById(fallbackId);
+        var wrap = document.getElementById(wrapId);
+        if (!img || !fb) return;
+
+        if (dataUrl) {
+          img.src = dataUrl;
+          img.classList.remove('hidden');
+          fb.classList.add('hidden');
+          if (wrap) {
+            wrap.classList.remove('bg-indigo-600', 'text-white');
+            wrap.classList.add('bg-white');
+          }
+        } else {
+          img.removeAttribute('src');
+          img.classList.add('hidden');
+          fb.classList.remove('hidden');
+          if (wrap) {
+            wrap.classList.remove('bg-white');
+            wrap.classList.add('bg-indigo-600', 'text-white');
+          }
+        }
+      }
+
+      function syncAppBrandLogo(explicitUrl) {
+        var previewImg = document.getElementById('preview-logo-sekolah');
+        var url = typeof explicitUrl === 'string' ? explicitUrl.trim() : '';
+        if (!url && previewImg && !previewImg.classList.contains('hidden') && previewImg.getAttribute('src')) {
+          url = previewImg.getAttribute('src');
+        }
+        if (!url) {
+          url = readSavedLogoSekolah();
+        }
+
+        applyLogoToBrandSlot('app-brand-logo-img', 'app-brand-logo-fallback', 'app-brand-logo-wrap', url);
+        applyLogoToBrandSlot('login-brand-logo-img', 'login-brand-logo-fallback', 'login-brand-logo-wrap', url);
+
+        var fav = document.getElementById('app-favicon');
+        if (fav) {
+          fav.href = url || '';
+        }
+      }
+
+      function watchSchoolLogoPreview() {
+        var previewImg = document.getElementById('preview-logo-sekolah');
+        var previewDinas = document.getElementById('preview-logo-dinas');
+        if (typeof MutationObserver === 'undefined') return;
+        if (previewImg) {
+          var observer = new MutationObserver(function () {
+            var isHidden = previewImg.classList.contains('hidden');
+            var src = previewImg.getAttribute('src') || '';
+            syncAppBrandLogo(isHidden ? '' : src);
+            updateLiveKopPreview();
+          });
+          observer.observe(previewImg, { attributes: true, attributeFilter: ['src', 'class'] });
+        }
+        if (previewDinas) {
+          var obsDinas = new MutationObserver(function () {
+            updateLiveKopPreview();
+          });
+          obsDinas.observe(previewDinas, { attributes: true, attributeFilter: ['src', 'class'] });
+        }
+      }
+
+      // ---------------------- 1B. INSTANSI / DINAS CABANG OPSIONAL (BARIS 2 KOP) ----------------------
+      function splitInstansiLines(rawInstansi, savedCabang) {
+        var raw = String(rawInstansi || '');
+        if (raw.indexOf('\n') !== -1) {
+          var parts = raw.split(/\r?\n/);
+          return {
+            baris1: (parts[0] || '').trim(),
+            baris2: parts.slice(1).join(' ').trim()
+          };
+        }
+        return {
+          baris1: raw.trim(),
+          baris2: String(savedCabang || '').trim()
+        };
+      }
+
+      function readKopLineValues() {
+        var b1El = document.getElementById('sch-instansi');
+        var b2El = document.getElementById('sch-instansi-cabang');
+        var b1 = (b1El ? b1El.value : '').trim();
+        var b2 = (b2El ? b2El.value : '').trim();
+        return {
+          baris1: b1,
+          baris2: b2,
+          combined: b2 ? (b1 ? (b1 + '\n' + b2) : b2) : b1
+        };
+      }
+
+      function syncKopInputsFromDB() {
+        var school = (window.AG && AG.state && AG.state.DB && AG.state.DB.school) ? AG.state.DB.school : null;
+        if (!school) return;
+        var parsed = splitInstansiLines(school.instansi, school.instansiCabang);
+        var b1El = document.getElementById('sch-instansi');
+        var b2El = document.getElementById('sch-instansi-cabang');
+        if (b1El) b1El.value = parsed.baris1;
+        if (b2El) b2El.value = parsed.baris2;
+        updateLiveKopPreview();
+      }
+
+      function updateLiveKopPreview() {
+        var vals = readKopLineValues();
+        var nameEl = document.getElementById('sch-name');
+        var addrEl = document.getElementById('sch-address');
+        var npsnEl = document.getElementById('sch-npsn');
+        var sizeEl = document.getElementById('sch-logo-size');
+        var px = Number(sizeEl ? sizeEl.value : 72) || 72;
+
+        var b1Out = document.getElementById('live-kop-baris1');
+        var b2Out = document.getElementById('live-kop-baris2');
+        var schOut = document.getElementById('live-kop-school');
+        var addrOut = document.getElementById('live-kop-address');
+        var lineBadge = document.getElementById('live-kop-line-badge');
+
+        if (b1Out) b1Out.textContent = (vals.baris1 || 'DINAS PENDIDIKAN').toUpperCase();
+        if (b2Out) {
+          if (vals.baris2) {
+            b2Out.textContent = vals.baris2.toUpperCase();
+            b2Out.classList.remove('hidden');
+          } else {
+            b2Out.textContent = '';
+            b2Out.classList.add('hidden');
+          }
+        }
+        if (lineBadge) {
+          lineBadge.textContent = vals.baris2 ? '2 Baris Instansi (Cabang Aktif)' : '1 Baris Instansi';
+        }
+        if (schOut) schOut.textContent = ((nameEl ? nameEl.value : '') || 'NAMA SEKOLAH').toUpperCase();
+        if (addrOut) {
+          var addr = (addrEl ? addrEl.value : '').trim() || '-';
+          var npsn = (npsnEl ? npsnEl.value : '').trim();
+          addrOut.textContent = addr + (npsn ? (' • NPSN: ' + npsn) : '');
+        }
+
+        // Sinkronkan logo kiri & kanan pada pratinjau kop surat
+        var syncLogoPreview = function (srcImgId, dstImgId, dstWrapId) {
+          var srcEl = document.getElementById(srcImgId);
+          var dstImg = document.getElementById(dstImgId);
+          var dstWrap = document.getElementById(dstWrapId);
+          if (!dstImg || !dstWrap) return;
+          var hasLogo = Boolean(srcEl && !srcEl.classList.contains('hidden') && srcEl.getAttribute('src'));
+          if (hasLogo) {
+            dstImg.src = srcEl.getAttribute('src');
+            dstImg.style.width = px + 'px';
+            dstImg.style.height = px + 'px';
+            dstWrap.classList.remove('hidden');
+          } else {
+            dstImg.removeAttribute('src');
+            dstWrap.classList.add('hidden');
+          }
+        };
+        syncLogoPreview('preview-logo-dinas', 'live-kop-dinas', 'live-kop-dinas-wrap');
+        syncLogoPreview('preview-logo-sekolah', 'live-kop-sekolah', 'live-kop-sekolah-wrap');
+      }
+
+      function onKopLineInputLive() {
+        var vals = readKopLineValues();
+        if (window.AG && AG.state && AG.state.DB && AG.state.DB.school) {
+          AG.state.DB.school.instansiCabang = vals.baris2;
+          AG.state.DB.school.instansi = vals.combined;
+        }
+        updateLiveKopPreview();
+      }
+
+      function hookSchoolKopSave() {
+        if (!window.AG || !AG.master || typeof AG.master.saveSchoolToServer !== 'function' || AG.master.__agKopBaris2Hooked) {
+          return;
+        }
+        var origSaveSchool = AG.master.saveSchoolToServer;
+        var wrappedSaveSchool = function () {
+          var vals = readKopLineValues();
+          if (AG.state && AG.state.DB && AG.state.DB.school) {
+            AG.state.DB.school.instansiCabang = vals.baris2;
+          }
+          origSaveSchool();
+          if (AG.state && AG.state.DB && AG.state.DB.school) {
+            AG.state.DB.school.instansiCabang = vals.baris2;
+            AG.state.DB.school.instansi = vals.combined;
+            if (AG.storage && typeof AG.storage.saveLocalDB === 'function') {
+              AG.storage.saveLocalDB();
+            }
+          }
+          var b1El = document.getElementById('sch-instansi');
+          var b2El = document.getElementById('sch-instansi-cabang');
+          if (b1El) b1El.value = vals.baris1;
+          if (b2El) b2El.value = vals.baris2;
+          updateLiveKopPreview();
+        };
+        AG.master.saveSchoolToServer = wrappedSaveSchool;
+        window.saveSchoolToServer = wrappedSaveSchool;
+        AG.master.__agKopBaris2Hooked = true;
+      }
+
+      function bindKopLiveListeners() {
+        ['sch-instansi', 'sch-instansi-cabang'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) el.addEventListener('input', onKopLineInputLive);
+        });
+        ['sch-name', 'sch-address', 'sch-npsn'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) el.addEventListener('input', updateLiveKopPreview);
+        });
+        var sizeSel = document.getElementById('sch-logo-size');
+        if (sizeSel) sizeSel.addEventListener('change', updateLiveKopPreview);
+      }
+
+      // ---------------------- 2. DROPDOWN MAPEL KEMENDIKDASMEN 2026 + MULOK JABAR + CUSTOM ----------------------
+      function loadCustomMapels() {
+        try {
+          var raw = localStorage.getItem(CUSTOM_MAPEL_KEY);
+          if (!raw) return [];
+          var parsed = JSON.parse(raw);
+          return Array.isArray(parsed)
+            ? parsed.map(function (v) { return String(v || '').trim(); }).filter(Boolean)
+            : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveCustomMapelsList(list) {
+        try {
+          localStorage.setItem(CUSTOM_MAPEL_KEY, JSON.stringify(list));
+        } catch (_) {}
+      }
+
+      function renderCustomMapelChips() {
+        var wrap = document.getElementById('custom-mapel-chips');
+        if (!wrap) return;
+        var customs = loadCustomMapels();
+        if (!customs.length) {
+          wrap.innerHTML = '';
+          wrap.classList.add('hidden');
+          return;
+        }
+        wrap.classList.remove('hidden');
+        wrap.innerHTML = '<span class="text-slate-500 font-semibold mr-1">Custom tersimpan:</span>' +
+          customs.map(function (name, idx) {
+            var safe = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-800 font-medium">' +
+              '<span>' + safe + '</span>' +
+              '<button type="button" onclick="AGIndexEnhance.deleteCustomMapel(' + idx + ')" class="text-rose-500 hover:text-rose-700 font-bold leading-none" title="Hapus mapel custom">&times;</button>' +
+            '</span>';
+          }).join('');
+      }
+
+      function getAllUniqueCatalogCount() {
+        var uniq = {};
+        Object.keys(MAPEL_CATALOG_2026).forEach(function (j) {
+          MAPEL_CATALOG_2026[j].groups.forEach(function (g) {
+            g.items.forEach(function (item) { uniq[item] = true; });
+          });
+        });
+        loadCustomMapels().forEach(function (c) { uniq[c] = true; });
+        return Object.keys(uniq).length;
+      }
+
+      function populateMapelDropdown(jenjangKey, desiredValue, preserveUnknown) {
+        var sel = document.getElementById('ctx-mapel');
+        if (!sel) return;
+
+        var jKey = MAPEL_CATALOG_2026[jenjangKey] ? jenjangKey : 'SMP';
+        var spec = MAPEL_CATALOG_2026[jKey];
+        var customs = loadCustomMapels();
+        var targetVal = String(desiredValue != null ? desiredValue : (sel.value || lastValidMapelValue || '')).trim();
+        var existingSet = {};
+        var jenjangCount = 0;
+
+        sel.innerHTML = '';
+
+        spec.groups.forEach(function (grp) {
+          var og = document.createElement('optgroup');
+          og.label = grp.title + ' (' + grp.items.length + ')';
+          grp.items.forEach(function (name) {
+            var opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            og.appendChild(opt);
+            existingSet[name.toLowerCase()] = name;
+            jenjangCount++;
+          });
+          sel.appendChild(og);
+        });
+
+        if (customs.length) {
+          var customOg = document.createElement('optgroup');
+          customOg.label = 'Mata Pelajaran Custom Sekolah (' + customs.length + ')';
+          customs.forEach(function (name) {
+            if (!existingSet[name.toLowerCase()]) {
+              var opt = document.createElement('option');
+              opt.value = name;
+              opt.textContent = name;
+              customOg.appendChild(opt);
+              existingSet[name.toLowerCase()] = name;
+              jenjangCount++;
+            }
+          });
+          if (customOg.children.length) sel.appendChild(customOg);
+        }
+
+        // Pastikan nilai mapel dari profil guru/arsip tidak pernah hilang
+        var matchedExact = targetVal ? existingSet[targetVal.toLowerCase()] : '';
+        if (targetVal && !matchedExact && preserveUnknown !== false) {
+          var extraOg = document.createElement('optgroup');
+          extraOg.label = 'Mapel Aktif / Profil Guru';
+          var extraOpt = document.createElement('option');
+          extraOpt.value = targetVal;
+          extraOpt.textContent = targetVal;
+          extraOg.appendChild(extraOpt);
+          sel.insertBefore(extraOg, sel.firstChild);
+          matchedExact = targetVal;
+        }
+
+        // Opsi cepat tambah custom langsung dari dalam dropdown
+        var actionOg = document.createElement('optgroup');
+        actionOg.label = 'Lainnya';
+        var addOpt = document.createElement('option');
+        addOpt.value = '__ADD_CUSTOM__';
+        addOpt.textContent = '+ Tambah Mata Pelajaran Custom...';
+        actionOg.appendChild(addOpt);
+        sel.appendChild(actionOg);
+
+        if (matchedExact) {
+          sel.value = matchedExact;
+        } else if (sel.options.length > 0 && sel.options[0].value !== '__ADD_CUSTOM__') {
+          sel.selectedIndex = 0;
+        }
+        lastValidMapelValue = sel.value;
+
+        var badge = document.getElementById('ctx-mapel-count-badge');
+        if (badge) {
+          badge.textContent = jenjangCount + ' Mapel ' + jKey + ' • Total ' + getAllUniqueCatalogCount() + ' (Jabar 2026)';
+        }
+        renderCustomMapelChips();
+      }
+
+      function toggleCustomMapelBar(forceState) {
+        var bar = document.getElementById('custom-mapel-inline-bar');
+        var inp = document.getElementById('custom-mapel-input');
+        if (!bar) return;
+        var shouldOpen = typeof forceState === 'boolean' ? forceState : bar.classList.contains('hidden');
+        bar.classList.toggle('hidden', !shouldOpen);
+        renderCustomMapelChips();
+        if (shouldOpen && inp) {
+          inp.focus();
+        }
+      }
+
+      function onMapelSelectChange(selectEl) {
+        if (!selectEl) return true;
+        if (selectEl.value === '__ADD_CUSTOM__') {
+          selectEl.value = lastValidMapelValue;
+          toggleCustomMapelBar(true);
+          return false;
+        }
+        lastValidMapelValue = selectEl.value;
+        return true;
+      }
+
+      function onJenjangSelectChange() {
+        var jEl = document.getElementById('ctx-jenjang');
+        var mEl = document.getElementById('ctx-mapel');
+        var jVal = jEl ? jEl.value : 'SMP';
+        var curMapel = mEl ? mEl.value : lastValidMapelValue;
+        // Saat guru mengganti jenjang secara manual, pertahankan mapel hanya bila cocok di jenjang baru / custom
+        populateMapelDropdown(jVal, curMapel, false);
+      }
+
+      function saveCustomMapel() {
+        var inp = document.getElementById('custom-mapel-input');
+        var jEl = document.getElementById('ctx-jenjang');
+        var name = (inp ? inp.value : '').trim();
+        if (!name || name.length < 2) {
+          if (window.AG && AG.util && AG.util.showToast) {
+            AG.util.showToast('Masukkan nama mata pelajaran custom minimal 2 huruf.', 'warning');
+          }
+          if (inp) inp.focus();
+          return;
+        }
+        var customs = loadCustomMapels();
+        var exists = customs.some(function (c) { return c.toLowerCase() === name.toLowerCase(); });
+        if (!exists) {
+          customs.push(name);
+          saveCustomMapelsList(customs);
+        }
+        if (inp) inp.value = '';
+        toggleCustomMapelBar(false);
+        populateMapelDropdown(jEl ? jEl.value : 'SMP', name, true);
+        if (typeof window.onContextChange === 'function') {
+          window.onContextChange();
+        }
+        if (window.AG && AG.util && AG.util.showToast) {
+          AG.util.showToast('Mata pelajaran custom "' + name + '" ditambahkan & dipilih.', 'success');
+        }
+      }
+
+      function deleteCustomMapel(idx) {
+        var customs = loadCustomMapels();
+        if (idx < 0 || idx >= customs.length) return;
+        var removed = customs.splice(idx, 1)[0];
+        saveCustomMapelsList(customs);
+        var jEl = document.getElementById('ctx-jenjang');
+        var mEl = document.getElementById('ctx-mapel');
+        var curVal = (mEl && mEl.value === removed) ? '' : (mEl ? mEl.value : '');
+        populateMapelDropdown(jEl ? jEl.value : 'SMP', curVal, true);
+        if (typeof window.onContextChange === 'function') {
+          window.onContextChange();
+        }
+        if (window.AG && AG.util && AG.util.showToast) {
+          AG.util.showToast('Mapel custom "' + removed + '" dihapus.', 'info');
+        }
+      }
+
+      // Hook aman pada AG.util.setVal agar enterAppShell & loadArchiveDocument selalu sinkron dengan <select id="ctx-mapel">
+      function hookCoreSetVal() {
+        if (!window.AG || !AG.util || typeof AG.util.setVal !== 'function' || AG.util.__agMapelHooked) return;
+        var origSetVal = AG.util.setVal;
+        AG.util.setVal = function (id, val) {
+          if (id === 'sch-instansi') {
+            var savedCabang = (window.AG && AG.state && AG.state.DB && AG.state.DB.school)
+              ? AG.state.DB.school.instansiCabang
+              : '';
+            var parsed = splitInstansiLines(val, savedCabang);
+            origSetVal('sch-instansi', parsed.baris1);
+            origSetVal('sch-instansi-cabang', parsed.baris2);
+            setTimeout(updateLiveKopPreview, 0);
+            return;
+          }
+          if (id === 'ctx-jenjang') {
+            origSetVal(id, val);
+            var mEl = document.getElementById('ctx-mapel');
+            populateMapelDropdown(String(val || 'SMP'), mEl ? mEl.value : lastValidMapelValue, true);
+            return;
+          }
+          if (id === 'ctx-mapel') {
+            var jEl = document.getElementById('ctx-jenjang');
+            populateMapelDropdown(jEl ? jEl.value : 'SMP', String(val || 'Informatika'), true);
+            return;
+          }
+          origSetVal(id, val);
+        };
+        AG.util.__agMapelHooked = true;
+      }
+
+      window.AGIndexEnhance = {
+        syncAppBrandLogo: syncAppBrandLogo,
+        syncKopInputsFromDB: syncKopInputsFromDB,
+        updateLiveKopPreview: updateLiveKopPreview,
+        populateMapelDropdown: populateMapelDropdown,
+        toggleCustomMapelBar: toggleCustomMapelBar,
+        onMapelSelectChange: onMapelSelectChange,
+        onJenjangSelectChange: onJenjangSelectChange,
+        saveCustomMapel: saveCustomMapel,
+        deleteCustomMapel: deleteCustomMapel
+      };
+
+      document.addEventListener('DOMContentLoaded', function () {
+        hookCoreSetVal();
+        hookSchoolKopSave();
+        bindKopLiveListeners();
+        var jEl = document.getElementById('ctx-jenjang');
+        populateMapelDropdown(jEl ? jEl.value : 'SMP', 'Informatika', true);
+        syncAppBrandLogo();
+        syncKopInputsFromDB();
+        watchSchoolLogoPreview();
+        setTimeout(function () {
+          syncAppBrandLogo();
+          syncKopInputsFromDB();
+        }, 180);
+      });
+    })();
+  </script>
+</body>
+</html>

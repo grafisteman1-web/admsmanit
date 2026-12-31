@@ -4,13 +4,16 @@
    Tanggung jawab:
    - Membangun file PDF vektor siap cetak (jsPDF + jsPDF-AutoTable)
      dengan tata letak A4 / F4 & Auto-Landscape identik dengan js/06b-export-docx.js
-   - Menyematkan Kop Surat resmi (Logo Dinas kiri & Logo Sekolah kanan + garis ganda)
-   - Menyusun Kotak Identitas Perangkat Ajar, Tabel Proporsional (ulang <thead>)
+   - Menyematkan Kop Surat resmi 1 atau 2 baris instansi (Dinas + Cabang Dinas
+     Opsional) dengan Logo Dinas kiri & Logo Sekolah kanan + garis ganda
+   - Menyusun Kotak Identitas Perangkat Ajar (sinkron Tahun Ajaran dinamis
+     Kalender Global), Tabel Proporsional (ulang <thead>, anti-gap baris panjang)
      dan Blok Tanda Tangan utuh (tidak terpotong antar halaman)
    - Merender matriks PROMES 36 kolom penuh warna (sinkron minggu EF kalender)
      lengkap dengan legenda warna vektor, jadwal per pertemuan & rekap tahunan
-   - Mendukung Paket 2: Formula Matematika & Fisika 300 DPI, Grafik chart-json,
-     Diagram SVG, Ilustrasi Edukatif AI, serta Kotak Stimulus / Rumus / Kutipan
+   - Mendukung Paket 2 Visual: Formula Matematika & Fisika 300 DPI, Grafik
+     chart-json, Diagram SVG, Auto-Render Ilustrasi Edukatif AI (dengan fallback
+     Kartu Visual Edukatif), serta Kotak Stimulus / Rumus / Kutipan
    - Menambahkan running header halaman 2+ & footer "Halaman X dari Y" akurat
    - Mendaftarkan generatePdfBlobForStage & exportStagePdf ke AG.exporter
    ============================================================================ */
@@ -130,6 +133,45 @@
     return fallbackY;
   }
 
+  /**
+   * Memisahkan teks Instansi menjadi Baris 1 (Dinas) dan Baris 2 (Cabang Dinas Opsional)
+   * secara native agar tercetak rapi dan proporsional di PDF (identik dengan 06b DOCX).
+   */
+  function parseSchoolInstansiLines(school) {
+    const s = school || {};
+    const rawInst = String(s.instansi || 'DINAS PENDIDIKAN');
+    let baris1 = rawInst.trim();
+    let baris2 = String(s.instansiCabang || '').trim();
+
+    if (rawInst.indexOf('\n') !== -1) {
+      const parts = rawInst.split(/\r?\n/).map(function (p) { return p.trim(); }).filter(Boolean);
+      baris1 = parts[0] || 'DINAS PENDIDIKAN';
+      if (parts.length > 1) {
+        baris2 = parts.slice(1).join(' ');
+      }
+    }
+    return {
+      baris1: baris1 || 'DINAS PENDIDIKAN',
+      baris2: baris2
+    };
+  }
+
+  /**
+   * Mengekstrak pasangan tahun Semester 1 & Semester 2 secara dinamis (mis. 2027 & 2028)
+   * mengikuti Kalender Pendidikan Multi-Tahun.
+   */
+  function extractSemesterYearPair(meta, pm) {
+    const yrStr = String((meta && meta.year) || (state.DB && state.DB.school && state.DB.school.year) || '2026/2027');
+    const m = yrStr.match(/(20\d{2})\s*[\/\-]\s*(20\d{2})/);
+    if (m) return { y1: m[1], y2: m[2] };
+    const m1 = pm && pm.sem1Months && pm.sem1Months[0] && String(pm.sem1Months[0].month || '').match(/(20\d{2})/);
+    const m2 = pm && pm.sem2Months && pm.sem2Months[0] && String(pm.sem2Months[0].month || '').match(/(20\d{2})/);
+    return {
+      y1: m1 ? m1[1] : '2026',
+      y2: m2 ? m2[1] : '2027'
+    };
+  }
+
   // ---------------------- 2. KONTEKS HALAMAN & PENATAAN TEKS ----------------------
   function createPdfLayoutContext(doc, specs, meta) {
     const pageW = doc.internal.pageSize.getWidth();
@@ -182,8 +224,8 @@
   }
 
   /**
-   * Memecah array inline runs (bold/italic/code) menjadi baris-baris kata yang presisi
-   * terhadap batas lebar kolom (maxWidthMm) agar teks bold/italic rapi tanpa tumpang tindih.
+   * Memecah array inline runs (bold/italic/code/math) menjadi baris-baris kata presisi
+   * terhadap batas lebar kolom (maxWidthMm) agar teks rapi tanpa tumpang tindih.
    */
   function wrapStyledRuns(doc, runs, maxWidthMm, baseFontSize, defaultStyle, bodyFont) {
     const tokens = [];
@@ -201,7 +243,6 @@
       const cleaned = sanitizePdfText(r.text);
       const rawLines = cleaned.split('\n');
 
-      // Setel font sekali per run (hemat ribuan pemanggilan setFont pada naskah Modul/Quiz/ASAS)
       doc.setFont(font, style);
       doc.setFontSize(fontSize);
 
@@ -277,14 +318,13 @@
       curW += tk.width;
     }
 
-    // Bersihkan spasi ujung baris terakhir
     const last = lines[lines.length - 1];
     while (last.length && last[last.length - 1].isSpace) last.pop();
     return lines;
   }
 
   /**
-   * Merender baris-baris inline run ke dokumen PDF beserta dukungan perpindahan halaman otomatis.
+   * Merender baris-baris inline run ke dokumen PDF beserta perpindahan halaman otomatis.
    */
   function drawStyledParagraph(ctx, textOrRuns, opts) {
     const o = opts || {};
@@ -334,10 +374,11 @@
     if (o.spaceAfter) ctx.y += o.spaceAfter;
   }
 
-  // ---------------------- 3. KOP SURAT, IDENTITAS & TANDA TANGAN ----------------------
+  // ---------------------- 3. KOP SURAT (1 ATAU 2 BARIS INSTANSI), IDENTITAS & TTD ----------------------
   function drawKopSurat(ctx, logoDinasInfo, logoSekolahInfo) {
     const doc = ctx.doc;
     const s = (state.DB && state.DB.school) || {};
+    const inst = parseSchoolInstansiLines(s);
     const maxLogoMm = Math.min(20, Math.max(12, Number(s.logoSize || 68) * 0.24));
     const hasLeft = Boolean(logoDinasInfo && logoDinasInfo.dataUrl);
     const hasRight = Boolean(logoSekolahInfo && logoSekolahInfo.dataUrl);
@@ -347,30 +388,35 @@
     const textCenterX = ctx.marginX + ctx.contentW / 2;
     const textMaxW = Math.max(60, ctx.contentW - sidePad * 2);
 
-    const instansiTxt = sanitizePdfText(String(s.instansi || 'DINAS PENDIDIKAN').toUpperCase());
+    const inst1Txt = sanitizePdfText(inst.baris1.toUpperCase());
+    const inst2Txt = inst.baris2 ? sanitizePdfText(inst.baris2.toUpperCase()) : '';
     const nameTxt = sanitizePdfText(String(s.name || 'NAMA SEKOLAH').toUpperCase());
     const addrTxt = sanitizePdfText(String(s.address || '-') + (s.npsn ? ' • NPSN: ' + s.npsn : ''));
     const fFam = ctx.bodyFont || 'helvetica';
 
     doc.setFont(fFam, 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(30, 41, 59);
-    const instLines = doc.splitTextToSize(instansiTxt, textMaxW);
+    const inst1Lines = doc.splitTextToSize(inst1Txt, textMaxW);
+    const inst2Lines = inst2Txt ? doc.splitTextToSize(inst2Txt, textMaxW) : [];
 
     doc.setFont(fFam, 'bold');
-    doc.setFontSize(13);
+    doc.setFontSize(12.8);
     doc.setTextColor(0, 0, 0);
     const nameLines = doc.splitTextToSize(nameTxt, textMaxW);
 
     doc.setFont(fFam, 'normal');
-    doc.setFontSize(8.2);
+    doc.setFontSize(8.1);
     doc.setTextColor(51, 65, 85);
     const addrLines = doc.splitTextToSize(addrTxt, textMaxW);
 
-    const textBlockH = (instLines.length * 4.0) + (nameLines.length * 5.2) + (addrLines.length * 3.6);
-    const blockH = Math.max(textBlockH + 2, (hasLeft || hasRight) ? (maxLogoMm + 1) : 14);
+    const textBlockH =
+      (inst1Lines.length * 3.85) +
+      (inst2Lines.length ? (inst2Lines.length * 3.85 + 0.3) : 0) +
+      (nameLines.length * 5.0) +
+      (addrLines.length * 3.55);
+    const blockH = Math.max(textBlockH + 2.2, (hasLeft || hasRight) ? (maxLogoMm + 1.2) : 14);
 
-    // Posisikan logo kiri & kanan proporsional di tengah tinggi blok Kop
     function renderLogo(info, alignRight) {
       try {
         const ratio = Math.max(0.25, info.width / Math.max(1, info.height));
@@ -389,21 +435,29 @@
     if (hasLeft) renderLogo(logoDinasInfo, false);
     if (hasRight) renderLogo(logoSekolahInfo, true);
 
-    let ty = topY + Math.max(3.2, (blockH - textBlockH) / 2 + 2.6);
+    let ty = topY + Math.max(3.0, (blockH - textBlockH) / 2 + 2.4);
     doc.setFont(fFam, 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(30, 41, 59);
-    doc.text(instLines, textCenterX, ty, { align: 'center' });
-    ty += instLines.length * 4.0 + 0.8;
+    doc.text(inst1Lines, textCenterX, ty, { align: 'center' });
+    ty += inst1Lines.length * 3.85 + (inst2Lines.length ? 0.3 : 0.7);
+
+    if (inst2Lines.length) {
+      doc.setFont(fFam, 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(inst2Lines, textCenterX, ty, { align: 'center' });
+      ty += inst2Lines.length * 3.85 + 0.7;
+    }
 
     doc.setFont(fFam, 'bold');
-    doc.setFontSize(13);
+    doc.setFontSize(12.8);
     doc.setTextColor(0, 0, 0);
     doc.text(nameLines, textCenterX, ty, { align: 'center' });
-    ty += nameLines.length * 5.0;
+    ty += nameLines.length * 4.85;
 
     doc.setFont(fFam, 'normal');
-    doc.setFontSize(8.2);
+    doc.setFontSize(8.1);
     doc.setTextColor(51, 65, 85);
     doc.text(addrLines, textCenterX, ty, { align: 'center' });
 
@@ -442,30 +496,36 @@
     const clean = sanitizePdfText(text);
     const fontSize = o.fontSize || 9.8;
     const color = o.accentRgb || [30, 58, 138];
+    const padY = o.fillRgb ? 1.5 : 0.4;
 
     doc.setFont(ctx.bodyFont || 'helvetica', 'bold');
     doc.setFontSize(fontSize);
-    const lines = doc.splitTextToSize(clean, ctx.contentW - 4);
-    const h = lines.length * (ptToMm(fontSize) * 1.32) + 1.2;
+    const lines = doc.splitTextToSize(clean, ctx.contentW - 5.5);
+    const textH = lines.length * (ptToMm(fontSize) * 1.32);
+    const boxH = textH + padY * 2;
 
     if (o.pageBreakBefore) {
       ctx.newPage();
     } else {
-      ctx.ensureSpace(h + (o.keepWithNextMm || 14));
+      ctx.ensureSpace(boxH + (o.keepWithNextMm || 14));
     }
 
     if (o.spaceBefore) ctx.y += o.spaceBefore;
 
-    doc.setDrawColor(color[0], color[1], color[2]);
-    doc.setLineWidth(0.95);
-    doc.line(ctx.marginX + 0.5, ctx.y + 0.2, ctx.marginX + 0.5, ctx.y + h - 0.5);
+    if (o.fillRgb) {
+      doc.setFillColor(o.fillRgb[0], o.fillRgb[1], o.fillRgb[2]);
+      doc.rect(ctx.marginX, ctx.y, ctx.contentW, boxH, 'F');
+    }
+
+    doc.setFillColor(color[0], color[1], color[2]);
+    doc.rect(ctx.marginX, ctx.y, 1.15, boxH, 'F');
 
     doc.setFont(ctx.bodyFont || 'helvetica', 'bold');
     doc.setFontSize(fontSize);
     doc.setTextColor(15, 23, 42);
-    doc.text(lines, ctx.marginX + 3.0, ctx.y + ptToMm(fontSize) * 0.95);
+    doc.text(lines, ctx.marginX + 3.2, ctx.y + padY + ptToMm(fontSize) * 0.92);
 
-    ctx.y += h + (o.spaceAfter != null ? o.spaceAfter : 2.2);
+    ctx.y += boxH + (o.spaceAfter != null ? o.spaceAfter : 2.2);
   }
 
   function drawIdentityTable(ctx, meta) {
@@ -475,6 +535,7 @@
     const cal = CORE ? CORE.getCalendarSummary() : {
       s1: { jp: 0 }, s2: { jp: 0 }, jpPerWeek: 4, meetPerWeek: 2, jpMinutes: 40
     };
+    const activeYear = (meta && meta.year) || cal.academicYear || s.year || '2026/2027';
 
     const cw = normalizeWidthsMm(
       [ctx.contentW * 0.16, ctx.contentW * 0.34, ctx.contentW * 0.17, ctx.contentW * 0.33],
@@ -486,7 +547,7 @@
         'Satuan Pendidikan',
         sanitizePdfText(s.name || '-'),
         'Tahun Ajaran',
-        sanitizePdfText((s.year || '2026/2027') + ' • ' + (reg.skUtama || 'BKPDM 020/2026'))
+        sanitizePdfText(activeYear + ' • ' + (reg.skUtama || 'BKPDM 020/2026'))
       ],
       [
         'Mata Pelajaran',
@@ -532,6 +593,7 @@
   function drawSignatureBlock(ctx, meta) {
     const doc = ctx.doc;
     const s = (state.DB && state.DB.school) || {};
+    const activeYear = (meta && meta.year) || s.year || '2026/2027';
     const neededH = 34;
     ctx.ensureSpace(neededH);
     ctx.y += 5;
@@ -543,7 +605,7 @@
 
     const kepsekName = sanitizePdfText(s.kepsek || '-');
     const kepsekNip = sanitizePdfText('NIP. ' + (s.kepsekNip || '-'));
-    const cityDate = sanitizePdfText((s.city || 'Kota') + ', Tahun Ajaran ' + (s.year || '2026/2027'));
+    const cityDate = sanitizePdfText((s.city || 'Kota') + ', Tahun Ajaran ' + activeYear);
     const guruName = sanitizePdfText(meta.teacherName || '-');
     const guruNip = sanitizePdfText('NIP. ' + (meta.teacherNip || '-'));
     doc.setFontSize(8.8 * ctx.fontScale);
@@ -634,6 +696,7 @@
     drawSectionAccentHeading(ctx, semLabel, {
       fontSize: 9.2,
       accentRgb: C.monthEven.rgb,
+      fillRgb: [238, 242, 255],
       pageBreakBefore: pageBreakBefore,
       keepWithNextMm: 28,
       spaceBefore: pageBreakBefore ? 0 : 1.5,
@@ -1174,21 +1237,35 @@
         } else if (b.level === 2) {
           const shouldBreak = /^(MODUL\s+AJAR\s+(?:[2-9]|\d{2,})\b|BAGIAN\s+II\b|PAKET\s+B\b)/i.test(cleanHeading);
           drawSectionAccentHeading(ctx, cleanHeading, {
-            fontSize: (isLand ? 9.8 : 10.4) * ctx.fontScale,
+            fontSize: (isLand ? 9.6 : 10.2) * ctx.fontScale,
             accentRgb: [30, 58, 138],
+            fillRgb: [238, 242, 255],
             spaceBefore: shouldBreak ? 0 : (3.0 * ctx.lineScale),
-            spaceAfter: 1.8 * ctx.lineScale,
+            spaceAfter: 2.0 * ctx.lineScale,
             keepWithNextMm: 14,
             pageBreakBefore: shouldBreak
           });
-        } else {
-          ctx.ensureSpace(12);
+        } else if (b.level === 3) {
+          ctx.ensureSpace(13);
           drawStyledParagraph(ctx, cleanHeading, {
             bold: true,
-            fontSize: baseSz + 0.3,
+            fontSize: baseSz + 0.35,
+            color: [30, 58, 138],
+            spaceBefore: 2.2 * ctx.lineScale,
+            spaceAfter: 0.7 * ctx.lineScale
+          });
+          doc.setDrawColor(203, 213, 225);
+          doc.setLineWidth(0.2);
+          doc.line(ctx.marginX, ctx.y, ctx.marginX + ctx.contentW, ctx.y);
+          ctx.y += 1.5 * ctx.lineScale;
+        } else {
+          ctx.ensureSpace(11);
+          drawStyledParagraph(ctx, cleanHeading, {
+            bold: true,
+            fontSize: baseSz,
             color: [30, 41, 59],
-            spaceBefore: 2.0 * ctx.lineScale,
-            spaceAfter: 1.2 * ctx.lineScale
+            spaceBefore: 1.6 * ctx.lineScale,
+            spaceAfter: 1.0 * ctx.lineScale
           });
         }
       } else if (b.type === 'paragraph') {
@@ -1307,7 +1384,6 @@
         const rawWidths = weights.map(function (w) {
           return Math.max(minColMm, (w / Math.max(0.01, totalWeight)) * ctx.contentW);
         });
-        // Skalakan balik jika jumlah batas minimum sempat melebihi contentW
         const rawSum = rawWidths.reduce(function (a, c) { return a + c; }, 0);
         const colWidths = normalizeWidthsMm(
           rawWidths.map(function (w) { return (w / rawSum) * ctx.contentW; }),
@@ -1332,13 +1408,18 @@
           };
         });
 
+        // Pantau panjang baris terbesar agar tabel skenario sintaks panjang tidak meninggalkan ruang kosong besar
+        let maxRowChars = 0;
         const bodyRows = (b.rows || []).map(function (r) {
           const out = [];
+          let rowChars = 0;
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
             const rawVal = r[cIdx] != null ? r[cIdx] : '';
             const cleanVal = CORE ? CORE.stripMarkdownInline(rawVal) : rawVal;
+            rowChars += cleanVal.length;
             out.push(sanitizePdfText(cleanVal));
           }
+          if (rowChars > maxRowChars) maxRowChars = rowChars;
           return out;
         });
 
@@ -1372,7 +1453,7 @@
             fillColor: [248, 250, 252]
           },
           columnStyles: colStyles,
-          rowPageBreak: 'avoid'
+          rowPageBreak: maxRowChars >= 850 ? 'auto' : 'avoid'
         });
 
         ctx.y = getLastTableEndY(doc, ctx.y) + 3.2;
@@ -1453,6 +1534,10 @@
     const showKop = (customMeta && typeof customMeta.includeKop === 'boolean')
       ? customMeta.includeKop
       : (kopToggle ? kopToggle.checked : true);
+    // Otomatis render ilustrasi AI yang belum di-cache bila tersedia key Gemini/OpenAI (maks 3 gambar/dokumen)
+    const autoGenImages = (customMeta && typeof customMeta.autoGenerateMissingImages === 'boolean')
+      ? customMeta.autoGenerateMissingImages
+      : true;
 
     const doc = new JsPDFCtor({
       orientation: specs.orientation,
@@ -1485,10 +1570,11 @@
 
     if (stageId === 'promes') {
       const pm = CORE.buildPromesModelFromMarkdown(contentText);
+      const yrs = extractSemesterYearPair(meta, pm);
       drawDocumentTitleBanner(ctx, 'PROGRAM SEMESTER (PROMES)');
       drawIdentityTable(ctx, meta);
-      drawPromesSemesterMatrix(ctx, 1, 'A. SEMESTER 1 (GANJIL) — JULI S.D. DESEMBER', pm.sem1Months, pm.alloc1, false);
-      drawPromesSemesterMatrix(ctx, 2, 'B. SEMESTER 2 (GENAP) — JANUARI S.D. JUNI', pm.sem2Months, pm.alloc2, true);
+      drawPromesSemesterMatrix(ctx, 1, 'A. SEMESTER 1 (GANJIL) — JULI S.D. DESEMBER ' + yrs.y1, pm.sem1Months, pm.alloc1, false);
+      drawPromesSemesterMatrix(ctx, 2, 'B. SEMESTER 2 (GENAP) — JANUARI S.D. JUNI ' + yrs.y2, pm.sem2Months, pm.alloc2, true);
       drawPromesAnnualRecap(ctx, pm);
 
       if (pm.catatan) {
@@ -1503,7 +1589,10 @@
         const tailBlocks = CORE.parseMarkdownToBlocks(pm.tailMarkdown);
         if (tailBlocks.length) {
           if (AG.visualEngine && typeof AG.visualEngine.preRenderBlocksForExport === 'function') {
-            await AG.visualEngine.preRenderBlocksForExport(tailBlocks, { autoGenerateMissingImages: false });
+            await AG.visualEngine.preRenderBlocksForExport(tailBlocks, {
+              autoGenerateMissingImages: autoGenImages,
+              maxAutoGenerateImages: 3
+            });
           }
           drawMarkdownBlocks(ctx, tailBlocks);
         }
@@ -1511,7 +1600,10 @@
     } else {
       const blocks = CORE.parseMarkdownToBlocks(contentText);
       if (AG.visualEngine && typeof AG.visualEngine.preRenderBlocksForExport === 'function') {
-        await AG.visualEngine.preRenderBlocksForExport(blocks, { autoGenerateMissingImages: false });
+        await AG.visualEngine.preRenderBlocksForExport(blocks, {
+          autoGenerateMissingImages: autoGenImages,
+          maxAutoGenerateImages: 3
+        });
       }
       if (blocks.length > 0 && blocks[0].type === 'heading' && blocks[0].level === 1) {
         drawDocumentTitleBanner(ctx, CORE.stripMarkdownInline(blocks[0].text));
@@ -1550,7 +1642,18 @@
       return;
     }
 
-    U.showToast('Menyusun file PDF vektor siap cetak...', 'info');
+    const vis = (AG.visualEngine && typeof AG.visualEngine.inspectVisualElementsInMarkdown === 'function')
+      ? AG.visualEngine.inspectVisualElementsInMarkdown(text)
+      : null;
+    const pendingImgs = vis ? Math.max(0, vis.imagePrompts - vis.cachedImages) : 0;
+
+    U.showToast(
+      pendingImgs > 0
+        ? ('Menyusun PDF + merender otomatis ' + Math.min(3, pendingImgs) + ' ilustrasi AI...')
+        : 'Menyusun file PDF vektor siap cetak...',
+      'info'
+    );
+
     try {
       const result = await generatePdfBlobForStage(stageId, text, customMeta);
       U.triggerBlobDownload(result.blob, result.fileName);
@@ -1559,6 +1662,9 @@
         (result.specs.orientation === 'landscape' ? 'Landscape' : 'Portrait') + '): ' + result.fileName,
         'success'
       );
+      if (pendingImgs > 0 && AG.pipeline && typeof AG.pipeline.renderDesignStudioPanel === 'function') {
+        AG.pipeline.renderDesignStudioPanel();
+      }
     } catch (err) {
       console.error('[Export PDF] Error:', err);
       U.showToast('Gagal membuat PDF: ' + (err.message || err), 'error');

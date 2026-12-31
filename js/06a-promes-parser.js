@@ -248,6 +248,42 @@
   }
 
   /**
+   * Mengklasifikasikan blok kode berpagar secara toleran terhadap variasi label AI
+   * (mis. AI menulis ```json untuk grafik/ilustrasi atau ```xml/```html untuk <svg>).
+   */
+  function classifyVisualFence(langLower, codeText) {
+    const lang = String(langLower || '').trim().toLowerCase();
+    const text = String(codeText || '').trim();
+    if (!text) return null;
+
+    if (lang === 'promes-json') return 'promes-json';
+    if (lang === 'chart-json' || lang === 'chart' || lang === 'chartjs') return 'chart';
+    if (lang === 'svg-diagram' || lang === 'diagram-svg') return 'svg-diagram';
+    if (lang === 'image-prompt' || lang === 'img-prompt' || lang === 'illustration-prompt') return 'image-prompt';
+    if (lang === 'math' || lang === 'latex' || lang === 'tex') return 'math-block';
+
+    // Deteksi SVG yang dibungkus ```svg, ```xml, ```html, atau pagar tanpa label
+    if ((lang === '' || lang === 'svg' || lang === 'xml' || lang === 'html') && /<svg[\s>]/i.test(text)) {
+      return 'svg-diagram';
+    }
+
+    // Deteksi JSON Grafik atau Prompt Ilustrasi yang dibungkus ```json atau pagar tanpa label
+    if (lang === 'json' || lang === '') {
+      const hasDatasets = /"datasets"\s*:\s*\[/i.test(text);
+      const hasChartType = /"type"\s*:\s*"(?:line|bar|pie|doughnut|scatter|radar)"/i.test(text);
+      const hasLabelsOrData = /"(?:labels|data)"\s*:\s*[\[{]/i.test(text);
+      if ((hasDatasets && (hasChartType || hasLabelsOrData)) || (hasChartType && hasLabelsOrData)) {
+        return 'chart';
+      }
+      if (/"prompt"\s*:\s*"/i.test(text) && /"(?:caption|style|aspect|judul)"\s*:\s*"/i.test(text)) {
+        return 'image-prompt';
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Menghapus penanda Markdown inline untuk judul tabel, header, atau teks polos PDF
    * sekaligus mengubah rumus LaTeX inline menjadi notasi Unicode yang mudah dibaca.
    */
@@ -345,24 +381,7 @@
   }
 
   /**
-   * Mengubah string Markdown lengkap menjadi array blok terstruktur:
-   * heading, paragraph, table, list, blockquote (+klasifikasi Stimulus/Rumus/Kutipan),
-   * code, hr, math-block ($$...$$), chart (chart-json), svg-diagram, dan image-prompt.
-   */
-  function parseMarkdownToBlocks(rawMd) {
-    const md = cleanAiMarkdownOutput(rawMd);
-    if (!md) return [];
-
-    const lines = md.split(/\r?\n/);
-    const blocks = [];
-    let i = 0;
-
-    while (i < lines.length) {
-      const startI = i;
-      const line = lines[i].trim();
-      if (!line) { i++; continue; }
-
-      // Blok kode berpagar (termasuk chart-json, svg-diagram, image-prompt, math/latex)
+      // Blok kode berpagar (termasuk chart-json, svg-diagram, image-prompt, math/latex, & fallback json/xml/html)
       if (line.startsWith(FENCE)) {
         const lang = line.slice(3).trim();
         const langLower = lang.toLowerCase();
@@ -372,42 +391,59 @@
           codeLines.push(lines[i]);
           i++;
         }
-        i++;
+        if (i < lines.length && lines[i].trim().startsWith(FENCE)) {
+          i++;
+        }
         const codeText = codeLines.join('\n').trim();
+        const visualKind = classifyVisualFence(langLower, codeText);
 
-        if (langLower === 'promes-json') {
+        if (visualKind === 'promes-json') {
           // Ditangani khusus oleh mesin PROMES deterministik
-        } else if (langLower === 'chart-json' || langLower === 'chart') {
-          if (codeText) {
-            blocks.push({
-              type: 'chart',
-              specText: codeText,
-              caption: extractVisualBlockCaption('chart', codeText)
-            });
-          }
-        } else if (langLower === 'svg-diagram' || (langLower === 'svg' && /<svg[\s>]/i.test(codeText))) {
-          if (codeText) {
-            blocks.push({
-              type: 'svg-diagram',
-              svgText: codeText,
-              caption: extractVisualBlockCaption('svg-diagram', codeText)
-            });
-          }
-        } else if (langLower === 'image-prompt' || langLower === 'img-prompt') {
-          if (codeText) {
-            blocks.push({
-              type: 'image-prompt',
-              promptText: codeText,
-              caption: extractVisualBlockCaption('image-prompt', codeText)
-            });
-          }
-        } else if (langLower === 'math' || langLower === 'latex' || langLower === 'tex') {
-          if (codeText) {
-            blocks.push({ type: 'math-block', tex: codeText });
-          }
+        } else if (visualKind === 'chart') {
+          blocks.push({
+            type: 'chart',
+            specText: codeText,
+            caption: extractVisualBlockCaption('chart', codeText)
+          });
+        } else if (visualKind === 'svg-diagram') {
+          blocks.push({
+            type: 'svg-diagram',
+            svgText: codeText,
+            caption: extractVisualBlockCaption('svg-diagram', codeText)
+          });
+        } else if (visualKind === 'image-prompt') {
+          blocks.push({
+            type: 'image-prompt',
+            promptText: codeText,
+            caption: extractVisualBlockCaption('image-prompt', codeText)
+          });
+        } else if (visualKind === 'math-block') {
+          blocks.push({ type: 'math-block', tex: codeText });
         } else {
           blocks.push({ type: 'code', lang: lang, text: codeLines.join('\n') });
         }
+        continue;
+      }
+
+      // Tangkap tag <svg>...</svg> mentah di luar pagar backtick (opsional diawali <!-- caption: ... -->)
+      if (
+        /^<svg[\s>]/i.test(line) ||
+        (/^<!--\s*(?:caption|judul)\s*:/i.test(line) && i + 1 < lines.length && /^<svg[\s>]/i.test(lines[i + 1].trim()))
+      ) {
+        const svgLines = [lines[i]];
+        let hasCloseSvg = /<\/svg>/i.test(lines[i]);
+        i++;
+        while (!hasCloseSvg && i < lines.length) {
+          svgLines.push(lines[i]);
+          if (/<\/svg>/i.test(lines[i])) hasCloseSvg = true;
+          i++;
+        }
+        const rawSvgText = svgLines.join('\n').trim();
+        blocks.push({
+          type: 'svg-diagram',
+          svgText: rawSvgText,
+          caption: extractVisualBlockCaption('svg-diagram', rawSvgText)
+        });
         continue;
       }
 
@@ -555,6 +591,8 @@
         lines[i].trim() !== '' &&
         !/^#{1,6}(\s+|$)/.test(lines[i].trim()) &&
         !lines[i].trim().startsWith(FENCE) &&
+        !/^<svg[\s>]/i.test(lines[i].trim()) &&
+        !/^<!--\s*(?:caption|judul)\s*:/i.test(lines[i].trim()) &&
         !lines[i].trim().startsWith('$$') &&
         !lines[i].trim().startsWith('\\[') &&
         !lines[i].trim().startsWith('>') &&
@@ -1051,6 +1089,8 @@
     getCalendarSummary: getCalendarSummary,
     buildExportFileMeta: buildExportFileMeta,
     cleanAiMarkdownOutput: cleanAiMarkdownOutput,
+    classifyVisualFence: classifyVisualFence,
+    extractVisualBlockCaption: extractVisualBlockCaption,
     isLikelyInlineLatex: isLikelyInlineLatex,
     formatLatexReadable: formatLatexReadable,
     stripMarkdownInline: stripMarkdownInline,

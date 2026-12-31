@@ -1,21 +1,23 @@
 /* ============================================================================
    AdminGuru Pro 2026 — js/06e-visual-math-renderer.js
    Cara A: Classic Script dengan namespace global window.AG
-   Tanggung jawab (Paket 2 — Mesin Visual & Formula Matematika/Fisika):
-   1. Formula Matematika & Fisika (LaTeX $...$ dan $$...$$):
-      - Lazy-load MathJax 3 (tex-svg, fontCache: 'none') dengan Multi-CDN mirror
-      - Render LaTeX -> SVG mandiri -> PNG resolusi tinggi (300 DPI) untuk DOCX & PDF
-      - Fallback otomatis Canvas Unicode bila offline / CDN MathJax tidak terjangkau
-   2. Grafik & Kurva Akurat (`chart-json`):
-      - Lazy-load Chart.js 4 dengan Multi-CDN mirror hanya saat dokumen berisi grafik
-      - Mendukung line, bar, pie, doughnut, scatter, radar dengan palet akademik rapi
-   3. Diagram Vektor Skematis (`svg-diagram`):
-      - Sanitasi keamanan ketat (bebas <script>, event handler, & tautan eksternal)
-      - Rasterisasi presisi ber-timeout aman ke PNG resolusi tinggi berlatar putih
-   4. Ilustrasi Foto / Kartun Edukatif AI On-Demand (`image-prompt`):
-      - Mendukung Google Gemini (gemini-2.5-flash-image / Imagen 3) & OpenAI (gpt-image-1 / dall-e-3)
-      - Menyimpan hasil gambar pada cache terpisah (localStorage terkompresi)
-   5. Klasifikasi Kotak Kutipan / Stimulus HOTS / Rumus Penting untuk DOCX & PDF
+   Tanggung jawab:
+   - Mesin Visual & Formula Paket 2 (100% Client-Side, Multi-CDN + Fallback Offline):
+       1. Formula Matematika & Fisika (LaTeX $$...$$ & $...$):
+          • Konversi Unicode rapi (latexToReadableUnicode) untuk teks inline/tabel
+          • Render resolusi tinggi 300 DPI via MathJax 3 (tex-svg) -> PNG + fallback Canvas
+       2. Grafik Data (chart-json / json Chart.js):
+          • Parser toleran (komentar, trailing comma, kutip tunggal, format datar/v4)
+          • Render via Chart.js v4 -> PNG + fallback Canvas HTML5 mandiri bila CDN offline
+       3. Diagram Vektor (svg-diagram / <svg> mentah):
+          • Sanitasi keamanan ketat + Auto-Repair XML (& mentah, tag terpotong, HTML recovery)
+          • Rasterisasi SVG -> PNG tajam 2.5x + fallback Kartu Visual Edukatif
+       4. Ilustrasi Edukatif AI (image-prompt):
+          • Mendukung Hybrid API Key Pool (Pribadi Guru + Pool Bersama Sekolah dari Admin)
+          • Model gambar aktif 2026 (Gemini Flash Image / Imagen 4 & OpenAI gpt-image-1)
+          • Cache persisten ringan + Kartu Visual Edukatif rapi bila belum di-render
+       5. Klasifikasi Kotak Blockquote (STIMULUS, RUMUS PENTING, KUTIPAN, INFO)
+       6. Inspektor & Pre-Render asinkron terpadu untuk Live Preview, DOCX (06b) & PDF (06c)
    ============================================================================ */
 (function (window) {
   'use strict';
@@ -23,262 +25,176 @@
   const AG = (window.AG = window.AG || {});
   const state = AG.state || {};
   const U = AG.util || {};
+  const S = AG.storage || {};
 
-  // Kunci cache khusus ilustrasi AI (terpisah dari DB utama agar tetap ringan)
-  const AI_IMG_CACHE_KEY = 'adminguru_pro_2026_ai_img_cache_v1';
-  const MAX_CACHED_AI_IMAGES = 16;
-
-  // Konstanta 3 backtick aman tanpa mengganggu parser markdown
+  // Konstanta 3 backtick aman agar tidak berbenturan dengan parser blok kode
   const FENCE = '\x60\x60\x60';
+  const IMG_CACHE_STORAGE_KEY = 'adminguru_pro_2026_visual_img_cache_v1';
+  const MAX_PERSISTENT_IMAGES = 14;
 
-  // Cache memori per sesi untuk formula, grafik, dan diagram SVG (hemat waktu ekspor ZIP)
+  // Palet warna akademik kontras tinggi untuk grafik Chart.js & fallback Canvas
+  const CHART_PALETTE = [
+    { border: '#1d4ed8', fill: 'rgba(29, 78, 216, 0.16)' },
+    { border: '#059669', fill: 'rgba(5, 150, 105, 0.16)' },
+    { border: '#d97706', fill: 'rgba(217, 119, 6, 0.16)' },
+    { border: '#dc2626', fill: 'rgba(220, 38, 38, 0.16)' },
+    { border: '#7c3aed', fill: 'rgba(124, 58, 237, 0.16)' },
+    { border: '#0891b2', fill: 'rgba(8, 145, 178, 0.16)' }
+  ];
+
+  // Cache memori sesi aktif (menghindari render ulang rumus/grafik/SVG yang sama)
   const memoryAssetCache = new Map();
   let mathJaxPromise = null;
   let chartJsPromise = null;
+  let persistentImgCache = null;
 
-  // Palet warna akademik kontras tinggi untuk dataset Chart.js
-  const CHART_PALETTE = [
-    { border: '#1e3a8a', fill: 'rgba(30, 58, 138, 0.22)' },
-    { border: '#0f766e', fill: 'rgba(15, 118, 110, 0.22)' },
-    { border: '#d97706', fill: 'rgba(217, 119, 6, 0.24)' },
-    { border: '#be123c', fill: 'rgba(190, 18, 60, 0.22)' },
-    { border: '#6d28d9', fill: 'rgba(109, 40, 217, 0.22)' },
-    { border: '#0369a1', fill: 'rgba(3, 105, 161, 0.22)' },
-    { border: '#15803d', fill: 'rgba(21, 128, 61, 0.22)' }
-  ];
-
-  // ---------------------- 1. UTILITAS HASH, SCRIPT LOADER & GAMBAR ----------------------
+  // ---------------------- 1. UTILITAS HASH, CACHE & LAZY-LOAD CDN ----------------------
+  /**
+   * Hash deterministik FNV-1a 32-bit untuk kunci cache cepat tanpa dependensi eksternal.
+   */
   function hashKey(str) {
     const s = String(str || '');
-    let h = 5381;
+    let h = 2166136261;
     for (let i = 0; i < s.length; i++) {
-      h = ((h << 5) + h) ^ s.charCodeAt(i);
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
     }
-    return 'v_' + (h >>> 0).toString(36) + '_' + s.length;
-  }
-
-  function loadScriptOnce(src, timeoutMs) {
-    if (U && typeof U.loadExternalScriptOnce === 'function') {
-      return U.loadExternalScriptOnce(src, timeoutMs || 12000);
-    }
-    return new Promise(function (resolve, reject) {
-      const existing = document.querySelector('script[src="' + src + '"]');
-      if (existing && existing.dataset.loaded === '1') {
-        resolve();
-        return;
-      }
-      let settled = false;
-      const timer = setTimeout(function () {
-        if (!settled) {
-          settled = true;
-          reject(new Error('Timeout memuat: ' + src));
-        }
-      }, timeoutMs || 12000);
-      const doneOk = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve();
-      };
-      const doneErr = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(new Error('Gagal memuat pustaka visual: ' + src));
-      };
-      if (existing) {
-        existing.addEventListener('load', doneOk, { once: true });
-        existing.addEventListener('error', doneErr, { once: true });
-        return;
-      }
-      const sc = document.createElement('script');
-      sc.src = src;
-      sc.async = true;
-      sc.onload = function () {
-        sc.dataset.loaded = '1';
-        doneOk();
-      };
-      sc.onerror = function () {
-        try { sc.remove(); } catch (_) {}
-        doneErr();
-      };
-      document.head.appendChild(sc);
-    });
-  }
-
-  async function loadScriptFromMirrors(urls, checkFn) {
-    if (typeof checkFn === 'function' && checkFn()) return true;
-    let lastErr = null;
-    for (let i = 0; i < urls.length; i++) {
-      try {
-        await loadScriptOnce(urls[i], 12000);
-        if (typeof checkFn !== 'function' || checkFn()) return true;
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    throw lastErr || new Error('Gagal memuat pustaka visual dari semua mirror CDN.');
+    return 'v_' + (h >>> 0).toString(36) + '_' + s.length.toString(36);
   }
 
   /**
-   * Memuat dataUrl gambar/SVG ke HTMLImageElement dilengkapi pengaman timeout (8 detik)
-   * agar satu blok SVG/gambar bermasalah tidak pernah membuat ekspor Tahap 6–9 macet.
+   * Membentuk objek aset visual standar yang dipakai seragam oleh Preview, DOCX & PDF.
    */
-  function loadImageElement(src, timeoutMs) {
-    return new Promise(function (resolve, reject) {
-      let settled = false;
-      const timer = setTimeout(function () {
-        if (!settled) {
-          settled = true;
-          reject(new Error('Timeout saat merender objek gambar/SVG ke canvas.'));
-        }
-      }, timeoutMs || 8000);
-
-      const img = new Image();
-      if (/^https?:/i.test(String(src || ''))) {
-        img.crossOrigin = 'anonymous';
-      }
-      img.onload = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(img);
-      };
-      img.onerror = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(new Error('Gagal merender objek gambar/SVG ke canvas.'));
-      };
-      img.src = src;
-    });
-  }
-
-  function svgStringToBase64DataUrl(svgString) {
-    const bytes = new TextEncoder().encode(String(svgString || ''));
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    return 'data:image/svg+xml;base64,' + btoa(binary);
-  }
-
-  function parseSvgLengthPx(rawVal, fontSizePx) {
-    const basePx = Number(fontSizePx) || 18;
-    const s = String(rawVal || '').trim();
-    const m = s.match(/^([0-9]*\.?[0-9]+)\s*(ex|em|px|pt|mm|cm)?$/i);
-    if (!m) return 0;
-    const num = parseFloat(m[1]);
-    if (!isFinite(num) || num <= 0) return 0;
-    const unit = (m[2] || 'px').toLowerCase();
-    if (unit === 'ex') return num * (basePx * 0.465);
-    if (unit === 'em') return num * basePx;
-    if (unit === 'pt') return num * 1.3333;
-    if (unit === 'mm') return num * 3.7795;
-    if (unit === 'cm') return num * 37.795;
-    return num;
-  }
-
   function buildVisualAssetResult(dataUrl, widthPx, heightPx, extra) {
-    const safeW = Math.max(16, Math.round(Number(widthPx) || 200));
-    const safeH = Math.max(12, Math.round(Number(heightPx) || 80));
-    const dpiScale = (extra && extra.dpiScale) || 3;
-    const cssW = safeW / dpiScale;
-    const cssH = safeH / dpiScale;
-    const widthMm = Number((cssW * 0.264583).toFixed(2));
-    const heightMm = Number((cssH * 0.264583).toFixed(2));
-    const mimeMatch = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/);
+    const o = extra || {};
+    const dpiScale = Math.max(1, Number(o.dpiScale) || 2.5);
+    const wPx = Math.max(16, Math.round(Number(widthPx) || 320));
+    const hPx = Math.max(16, Math.round(Number(heightPx) || 180));
+    const cssW = Math.round(wPx / dpiScale);
+    const cssH = Math.round(hPx / dpiScale);
+    const base64 = String(dataUrl || '').indexOf(',') >= 0
+      ? String(dataUrl).split(',')[1]
+      : '';
 
     return Object.assign({
       dataUrl: dataUrl,
-      base64: String(dataUrl || '').split(',')[1] || '',
-      mimeType: mimeMatch ? mimeMatch[1] : 'image/png',
-      widthPx: safeW,
-      heightPx: safeH,
-      cssWidthPx: Math.round(cssW),
-      cssHeightPx: Math.round(cssH),
-      widthMm: widthMm,
-      heightMm: heightMm,
-      aspectRatio: safeW / Math.max(1, safeH)
-    }, extra || {});
+      base64: base64,
+      widthPx: wPx,
+      heightPx: hPx,
+      cssWidthPx: cssW,
+      cssHeightPx: cssH,
+      widthMm: Number((cssW * 0.264583).toFixed(2)),
+      heightMm: Number((cssH * 0.264583).toFixed(2)),
+      dpiScale: dpiScale,
+      kind: o.kind || 'visual',
+      title: String(o.title || '').trim(),
+      caption: String(o.caption || '').trim()
+    }, o);
   }
 
-  async function rasterizeSvgToPng(svgString, targetWidthPx, targetHeightPx, opts) {
-    const o = opts || {};
-    const scale = Math.min(4, Math.max(1.5, Number(o.scale) || 3));
-    const padPx = Number(o.padPx != null ? o.padPx : 6);
-    const canvasW = Math.max(24, Math.round((targetWidthPx + padPx * 2) * scale));
-    const canvasH = Math.max(18, Math.round((targetHeightPx + padPx * 2) * scale));
-
-    const dataSrc = svgStringToBase64DataUrl(svgString);
-    const img = await loadImageElement(dataSrc, 8000);
-    const canvas = document.createElement('canvas');
-    canvas.width = canvasW;
-    canvas.height = canvasH;
-    const ctx = canvas.getContext('2d');
-
-    if (o.background) {
-      ctx.fillStyle = o.background;
-      ctx.fillRect(0, 0, canvasW, canvasH);
-    } else {
-      ctx.clearRect(0, 0, canvasW, canvasH);
+  /**
+   * Memuat skrip eksternal dari daftar CDN mirror secara berurutan dengan timeout.
+   */
+  function loadScriptFromMirrors(urls, checkFn, label) {
+    if (typeof checkFn === 'function' && checkFn()) {
+      return Promise.resolve(true);
     }
 
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(
-      img,
-      Math.round(padPx * scale),
-      Math.round(padPx * scale),
-      Math.round(targetWidthPx * scale),
-      Math.round(targetHeightPx * scale)
-    );
+    const loadOne = function (src) {
+      return new Promise(function (resolve, reject) {
+        if (U && typeof U.loadExternalScriptOnce === 'function') {
+          U.loadExternalScriptOnce(src, 14000).then(resolve).catch(reject);
+          return;
+        }
+        const existing = document.querySelector('script[src="' + src + '"]');
+        if (existing && existing.dataset.loaded === '1') {
+          resolve();
+          return;
+        }
+        let settled = false;
+        const timer = setTimeout(function () {
+          if (!settled) {
+            settled = true;
+            reject(new Error('Timeout memuat ' + src));
+          }
+        }, 14000);
+        const sc = document.createElement('script');
+        sc.src = src;
+        sc.async = true;
+        sc.onload = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          sc.dataset.loaded = '1';
+          resolve();
+        };
+        sc.onerror = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try { sc.remove(); } catch (_) {}
+          reject(new Error('Gagal memuat ' + src));
+        };
+        document.head.appendChild(sc);
+      });
+    };
 
-    const dataUrl = canvas.toDataURL('image/png');
-    return buildVisualAssetResult(dataUrl, canvasW, canvasH, {
-      dpiScale: scale,
-      kind: o.kind || 'svg',
-      caption: o.caption || ''
-    });
+    return (async function () {
+      let lastErr = null;
+      for (let i = 0; i < urls.length; i++) {
+        try {
+          await loadOne(urls[i]);
+          if (typeof checkFn !== 'function' || checkFn()) return true;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('Gagal memuat pustaka ' + label + ' dari semua CDN.');
+    })();
   }
 
-  // ---------------------- 2. FORMULA MATEMATIKA & FISIKA (LATEX -> PNG) ----------------------
-  async function ensureMathJaxLoaded() {
-    if (window.MathJax && typeof window.MathJax.tex2svgPromise === 'function') {
-      return window.MathJax;
+  /**
+   * Memuat MathJax 3 (tex-svg) secara lazy-load agar startup aplikasi tetap instan.
+   */
+  function ensureMathJaxLoaded() {
+    if (window.MathJax && typeof window.MathJax.tex2svg === 'function') {
+      return Promise.resolve(window.MathJax);
     }
     if (!mathJaxPromise) {
-      mathJaxPromise = (async function () {
-        if (!window.MathJax) {
-          window.MathJax = {
-            tex: {
-              inlineMath: [['$', '$'], ['\\(', '\\)']],
-              displayMath: [['$$', '$$'], ['\\[', '\\]']],
-              processEscapes: true
-            },
-            svg: {
-              fontCache: 'none'
-            },
-            startup: {
-              typeset: false
-            }
-          };
-        }
-        await loadScriptFromMirrors([
-          'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js',
+      if (!window.MathJax) {
+        window.MathJax = {
+          tex: {
+            inlineMath: [['$', '$'], ['\\(', '\\)']],
+            displayMath: [['$$', '$$'], ['\\[', '\\]']],
+            processEscapes: true
+          },
+          svg: {
+            fontCache: 'none'
+          },
+          startup: {
+            typeset: false
+          }
+        };
+      }
+      mathJaxPromise = loadScriptFromMirrors(
+        [
+          'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js',
           'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js',
-          'https://unpkg.com/mathjax@3/es5/tex-svg.js'
-        ], function () {
-          return Boolean(window.MathJax && (window.MathJax.startup || typeof window.MathJax.tex2svgPromise === 'function'));
-        });
+          'https://unpkg.com/mathjax@3.2.2/es5/tex-svg.js'
+        ],
+        function () {
+          return Boolean(window.MathJax && (window.MathJax.startup || window.MathJax.tex2svg));
+        },
+        'MathJax 3'
+      ).then(async function () {
         if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
           await window.MathJax.startup.promise;
         }
-        if (!window.MathJax || typeof window.MathJax.tex2svgPromise !== 'function') {
-          throw new Error('MathJax tex2svgPromise tidak tersedia.');
+        if (!window.MathJax || typeof window.MathJax.tex2svg !== 'function') {
+          throw new Error('MathJax tex2svg tidak tersedia setelah dimuat.');
         }
         return window.MathJax;
-      })().catch(function (err) {
+      }).catch(function (err) {
         mathJaxPromise = null;
         throw err;
       });
@@ -286,168 +202,25 @@
     return mathJaxPromise;
   }
 
-  function latexToReadableUnicode(tex) {
-    let s = String(tex || '').trim();
-    for (let pass = 0; pass < 3; pass++) {
-      s = s.replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '($1)/($2)');
-      s = s.replace(/\\sqrt\s*\{([^{}]+)\}/g, '√($1)');
+  /**
+   * Memuat Chart.js v4 secara lazy-load untuk merender blok chart-json.
+   */
+  function ensureChartJsLoaded() {
+    if (typeof window.Chart === 'function') {
+      return Promise.resolve(window.Chart);
     }
-    const symbolMap = {
-      '\\times': '×', '\\cdot': '·', '\\div': '÷', '\\pm': '±', '\\mp': '∓',
-      '\\leq': '≤', '\\le': '≤', '\\geq': '≥', '\\ge': '≥', '\\neq': '≠', '\\ne': '≠',
-      '\\approx': '≈', '\\equiv': '≡', '\\infty': '∞', '\\propto': '∝',
-      '\\rightarrow': '→', '\\to': '→', '\\leftarrow': '←', '\\leftrightarrow': '↔', '\\Rightarrow': '⇒',
-      '\\alpha': 'α', '\\beta': 'β', '\\gamma': 'γ', '\\delta': 'δ', '\\Delta': 'Δ',
-      '\\theta': 'θ', '\\lambda': 'λ', '\\mu': 'μ', '\\pi': 'π', '\\rho': 'ρ',
-      '\\sigma': 'σ', '\\Sigma': 'Σ', '\\sum': '∑', '\\int': '∫', '\\omega': 'ω', '\\Omega': 'Ω',
-      '\\phi': 'φ', '\\psi': 'ψ', '\\eta': 'η', '\\tau': 'τ', '\\epsilon': 'ε',
-      '\\circ': '°', '\\degree': '°', '\\angle': '∠', '\\perp': '⊥', '\\parallel': '∥'
-    };
-    Object.keys(symbolMap).forEach(function (k) {
-      s = s.split(k).join(symbolMap[k]);
-    });
-    s = s
-      .replace(/\\text\s*\{([^{}]+)\}/g, '$1')
-      .replace(/\\mathrm\s*\{([^{}]+)\}/g, '$1')
-      .replace(/\\mathbf\s*\{([^{}]+)\}/g, '$1')
-      .replace(/\\vec\s*\{([^{}]+)\}/g, '$1⃗')
-      .replace(/\\left|\\right/g, '')
-      .replace(/\^\{([^}]+)\}/g, '^($1)')
-      .replace(/_\{([^}]+)\}/g, '_$1')
-      .replace(/\\[,;:! ]/g, ' ')
-      .replace(/[{}]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return s;
-  }
-
-  function renderFormulaFallbackCanvas(tex, opts) {
-    const o = opts || {};
-    const readable = latexToReadableUnicode(tex);
-    const scale = 3;
-    const fontSize = o.displayMode ? 17 : 13.5;
-    const padX = o.displayMode ? 14 : 5;
-    const padY = o.displayMode ? 8 : 3;
-
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    const fontStr = 'italic ' + fontSize + 'px "Cambria Math", "Times New Roman", Georgia, serif';
-    ctx.font = fontStr;
-    const measuredW = Math.ceil(ctx.measureText(readable || ' ').width);
-    const cssW = Math.max(24, measuredW + padX * 2);
-    const cssH = Math.max(18, Math.ceil(fontSize * 1.45) + padY * 2);
-
-    canvas.width = Math.round(cssW * scale);
-    canvas.height = Math.round(cssH * scale);
-    ctx.scale(scale, scale);
-
-    if (o.background) {
-      ctx.fillStyle = o.background;
-      ctx.fillRect(0, 0, cssW, cssH);
-    }
-    ctx.font = fontStr;
-    ctx.fillStyle = o.color || '#0f172a';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(readable, padX, cssH / 2);
-
-    return buildVisualAssetResult(canvas.toDataURL('image/png'), canvas.width, canvas.height, {
-      dpiScale: scale,
-      kind: 'formula',
-      tex: tex,
-      displayMode: Boolean(o.displayMode),
-      fallback: true
-    });
-  }
-
-  async function renderLatexToPng(rawTex, opts) {
-    const o = opts || {};
-    const tex = String(rawTex || '').trim();
-    if (!tex) return null;
-
-    const displayMode = o.displayMode !== false;
-    const fontSizePx = Number(o.fontSizePx) || (displayMode ? 19 : 14);
-    const color = o.color || '#0f172a';
-    const bg = o.background || (displayMode ? '#ffffff' : '');
-    const cacheId = hashKey('tex|' + (displayMode ? 'D' : 'I') + '|' + fontSizePx + '|' + color + '|' + bg + '|' + tex);
-
-    if (memoryAssetCache.has(cacheId)) {
-      return memoryAssetCache.get(cacheId);
-    }
-
-    try {
-      const mj = await ensureMathJaxLoaded();
-      const wrapper = await mj.tex2svgPromise(tex, {
-        display: displayMode,
-        em: fontSizePx,
-        ex: fontSizePx * 0.465,
-        containerWidth: 720
-      });
-
-      const svgEl = wrapper ? wrapper.querySelector('svg') : null;
-      if (!svgEl) throw new Error('Elemen SVG MathJax tidak ditemukan.');
-
-      svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-      svgEl.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
-      svgEl.style.color = color;
-
-      let wPx = parseSvgLengthPx(svgEl.getAttribute('width'), fontSizePx);
-      let hPx = parseSvgLengthPx(svgEl.getAttribute('height'), fontSizePx);
-
-      if ((!wPx || !hPx) && svgEl.getAttribute('viewBox')) {
-        const vb = svgEl.getAttribute('viewBox').trim().split(/\s+/).map(Number);
-        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
-          wPx = Math.max(16, (vb[2] / 1000) * fontSizePx);
-          hPx = Math.max(14, (vb[3] / 1000) * fontSizePx);
-        }
-      }
-
-      wPx = Math.min(820, Math.max(14, Math.ceil(wPx || 120)));
-      hPx = Math.min(420, Math.max(14, Math.ceil(hPx || 28)));
-
-      svgEl.setAttribute('width', wPx + 'px');
-      svgEl.setAttribute('height', hPx + 'px');
-
-      const serialized = new XMLSerializer()
-        .serializeToString(svgEl)
-        .replace(/currentColor/g, color);
-
-      const asset = await rasterizeSvgToPng(serialized, wPx, hPx, {
-        scale: 3,
-        padPx: displayMode ? 8 : 2,
-        background: bg,
-        kind: 'formula'
-      });
-      asset.tex = tex;
-      asset.displayMode = displayMode;
-      asset.readable = latexToReadableUnicode(tex);
-
-      memoryAssetCache.set(cacheId, asset);
-      return asset;
-    } catch (err) {
-      console.warn('[VisualEngine] Fallback formula Canvas digunakan:', err);
-      const fb = renderFormulaFallbackCanvas(tex, {
-        displayMode: displayMode,
-        color: color,
-        background: bg
-      });
-      memoryAssetCache.set(cacheId, fb);
-      return fb;
-    }
-  }
-
-  // ---------------------- 3. GRAFIK & KURVA AKURAT (`chart-json` -> PNG) ----------------------
-  async function ensureChartJsLoaded() {
-    if (window.Chart) return window.Chart;
     if (!chartJsPromise) {
-      chartJsPromise = (async function () {
-        await loadScriptFromMirrors([
-          'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js',
-          'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',
-          'https://unpkg.com/chart.js@4.4.7/dist/chart.umd.min.js'
-        ], function () { return Boolean(window.Chart); });
-        if (!window.Chart) throw new Error('Pustaka Chart.js gagal dimuat.');
+      chartJsPromise = loadScriptFromMirrors(
+        [
+          'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js',
+          'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.3/chart.umd.min.js',
+          'https://unpkg.com/chart.js@4.4.3/dist/chart.umd.min.js'
+        ],
+        function () { return typeof window.Chart === 'function'; },
+        'Chart.js 4'
+      ).then(function () {
         return window.Chart;
-      })().catch(function (err) {
+      }).catch(function (err) {
         chartJsPromise = null;
         throw err;
       });
@@ -455,33 +228,403 @@
     return chartJsPromise;
   }
 
-  function parseChartJsonSpec(rawText) {
-    if (rawText && typeof rawText === 'object') return rawText;
-    const cleaned = String(rawText || '')
-      .replace(/^\s*```(?:chart-json|json)?\s*/i, '')
-      .replace(/\s*```\s*$/i, '')
-      .replace(/\/\/[^\r\n]*/g, '')
-      .replace(/,\s*([}\]])/g, '$1')
+  /**
+   * Mengonversi satuan dimensi atribut SVG (px, ex, em, pt, mm, cm) ke piksel CSS.
+   */
+  function parseSvgLengthPx(rawVal, fontSizePx) {
+    if (rawVal == null || rawVal === '') return 0;
+    const s = String(rawVal).trim();
+    const m = s.match(/^(-?\d+(?:\.\d+)?)\s*([a-z%]*)$/i);
+    if (!m) return 0;
+    const num = parseFloat(m[1]);
+    if (!isFinite(num) || num <= 0) return 0;
+    const unit = (m[2] || 'px').toLowerCase();
+    const fs = Number(fontSizePx) || 16;
+
+    if (unit === 'ex') return num * (fs * 0.52);
+    if (unit === 'em') return num * fs;
+    if (unit === 'pt') return num * 1.3333;
+    if (unit === 'mm') return num * 3.7795;
+    if (unit === 'cm') return num * 37.795;
+    if (unit === 'in') return num * 96;
+    return num;
+  }
+
+  /**
+   * Mengubah markup SVG XML yang sudah bersih menjadi gambar PNG resolusi tinggi
+   * melalui Canvas HTML5 (aman terhadap CORS karena memakai data URL UTF-8).
+   */
+  function rasterizeSvgToPng(svgString, cssW, cssH, opts) {
+    const o = opts || {};
+    const scale = Math.max(1.5, Math.min(4, Number(o.scale) || 2.5));
+    const padPx = Math.max(0, Number(o.padPx) || 6);
+    const bg = o.background != null ? o.background : '#ffffff';
+    const wCss = Math.max(24, Math.ceil(Number(cssW) || 320));
+    const hCss = Math.max(18, Math.ceil(Number(cssH) || 160));
+
+    return new Promise(function (resolve, reject) {
+      const img = new Image();
+      let settled = false;
+      const timer = setTimeout(function () {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Timeout saat merasterisasi SVG ke PNG.'));
+        }
+      }, 10000);
+
+      img.onload = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          const outW = Math.max(24, Math.round((wCss + padPx * 2) * scale));
+          const outH = Math.max(18, Math.round((hCss + padPx * 2) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+          if (bg) {
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, outW, outH);
+          }
+          ctx.drawImage(
+            img,
+            Math.round(padPx * scale),
+            Math.round(padPx * scale),
+            Math.round(wCss * scale),
+            Math.round(hCss * scale)
+          );
+          const pngUrl = canvas.toDataURL('image/png');
+          resolve(buildVisualAssetResult(pngUrl, outW, outH, {
+            dpiScale: scale,
+            kind: o.kind || 'svg',
+            title: o.title || '',
+            caption: o.caption || ''
+          }));
+        } catch (drawErr) {
+          reject(drawErr);
+        }
+      };
+
+      img.onerror = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('Gambar SVG tidak dapat dimuat ke Canvas.'));
+      };
+
+      const encoded = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
+      img.src = encoded;
+    });
+  }
+
+  // ---------------------- 2. MESIN FORMULA MATEMATIKA & FISIKA (LaTeX) ----------------------
+  const SUP_MAP = {
+    '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+    '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+    '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', 'n': 'ⁿ', 'i': 'ⁱ'
+  };
+  const SUB_MAP = {
+    '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+    '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+    '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+    'a': 'ₐ', 'e': 'ₑ', 'i': 'ᵢ', 'k': 'ₖ', 'm': 'ₘ',
+    'n': 'ₙ', 'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'x': 'ₓ'
+  };
+
+  function toScriptChars(str, table, fallbackPrefix) {
+    const chars = String(str || '').split('');
+    if (chars.length && chars.every(function (ch) { return Boolean(table[ch]); })) {
+      return chars.map(function (ch) { return table[ch]; }).join('');
+    }
+    return fallbackPrefix + '(' + str + ')';
+  }
+
+  /**
+   * Mengubah ekspresi LaTeX menjadi notasi Unicode akademik yang bersih & mudah dibaca
+   * untuk teks sebaris di paragraf, sel tabel, maupun fallback offline.
+   */
+  function latexToReadableUnicode(tex) {
+    let s = String(tex || '').trim();
+    if (!s) return '';
+
+    // Tangani \frac bertingkat hingga 3 lapis
+    for (let pass = 0; pass < 3; pass++) {
+      s = s.replace(/\\(?:d|t)?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '($1)/($2)');
+    }
+    s = s
+      .replace(/\\sqrt\s*\[([^\]]+)\]\s*\{([^{}]+)\}/g, '$1√($2)')
+      .replace(/\\sqrt\s*\{([^{}]+)\}/g, '√($1)')
+      .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|units)\s*\{([^{}]+)\}/g, '$1')
+      .replace(/\\(?:vec|overrightarrow)\s*\{([^{}]+)\}/g, '$1→')
+      .replace(/\\(?:bar|overline)\s*\{([^{}]+)\}/g, '$1̄')
+      .replace(/\\hat\s*\{([^{}]+)\}/g, '$1̂')
+      .replace(/\\left|\\right|\\big|\\Big|\\displaystyle|\\limits/g, '')
+      .replace(/\\quad|\\qquad/g, '   ')
+      .replace(/\\,|\\;|\\:|\\!/g, ' ')
+      .replace(/\\times/g, '×')
+      .replace(/\\cdot/g, '·')
+      .replace(/\\div/g, '÷')
+      .replace(/\\pm/g, '±')
+      .replace(/\\mp/g, '∓')
+      .replace(/\\leq|\\le/g, '≤')
+      .replace(/\\geq|\\ge/g, '≥')
+      .replace(/\\neq|\\ne/g, '≠')
+      .replace(/\\approx/g, '≈')
+      .replace(/\\equiv/g, '≡')
+      .replace(/\\propto/g, '∝')
+      .replace(/\\infty/g, '∞')
+      .replace(/\\sum/g, '∑')
+      .replace(/\\prod/g, '∏')
+      .replace(/\\int/g, '∫')
+      .replace(/\\partial/g, '∂')
+      .replace(/\\nabla/g, '∇')
+      .replace(/\\angle/g, '∠')
+      .replace(/\\perp/g, '⊥')
+      .replace(/\\parallel/g, '∥')
+      .replace(/\\degree|\\circ/g, '°')
+      .replace(/\\rightarrow|\\to/g, '→')
+      .replace(/\\leftarrow/g, '←')
+      .replace(/\\leftrightarrow/g, '↔')
+      .replace(/\\Rightarrow/g, '⇒')
+      .replace(/\\Leftrightarrow/g, '⇔')
+      .replace(/\\in\b/g, '∈')
+      .replace(/\\notin\b/g, '∉')
+      .replace(/\\subset\b/g, '⊂')
+      .replace(/\\cup\b/g, '∪')
+      .replace(/\\cap\b/g, '∩')
+      .replace(/\\forall\b/g, '∀')
+      .replace(/\\exists\b/g, '∃')
+      .replace(/\\alpha\b/g, 'α')
+      .replace(/\\beta\b/g, 'β')
+      .replace(/\\gamma\b/g, 'γ')
+      .replace(/\\Gamma\b/g, 'Γ')
+      .replace(/\\delta\b/g, 'δ')
+      .replace(/\\Delta\b/g, 'Δ')
+      .replace(/\\epsilon|\\varepsilon/g, 'ε')
+      .replace(/\\eta\b/g, 'η')
+      .replace(/\\theta\b/g, 'θ')
+      .replace(/\\Theta\b/g, 'Θ')
+      .replace(/\\lambda\b/g, 'λ')
+      .replace(/\\mu\b/g, 'μ')
+      .replace(/\\pi\b/g, 'π')
+      .replace(/\\rho\b/g, 'ρ')
+      .replace(/\\sigma\b/g, 'σ')
+      .replace(/\\Sigma\b/g, 'Σ')
+      .replace(/\\tau\b/g, 'τ')
+      .replace(/\\phi|\\varphi/g, 'φ')
+      .replace(/\\omega\b/g, 'ω')
+      .replace(/\\Omega\b/g, 'Ω')
+      .replace(/\\(sin|cos|tan|cot|sec|csc|log|ln|lim|max|min)\b/g, '$1')
+      .replace(/\\\\/g, ' ; ')
+      .replace(/\^\{([^{}]+)\}/g, function (_m, g1) { return toScriptChars(g1, SUP_MAP, '^'); })
+      .replace(/\^([0-9+\-ni])/g, function (_m, g1) { return SUP_MAP[g1] || ('^' + g1); })
+      .replace(/_\{([^{}]+)\}/g, function (_m, g1) { return toScriptChars(g1, SUB_MAP, '_'); })
+      .replace(/_([0-9a-zA-Z])/g, function (_m, g1) { return SUB_MAP[g1] || ('_' + g1); })
+      .replace(/[{}]/g, '')
+      .replace(/\s+/g, ' ')
       .trim();
 
-    const parsed = JSON.parse(cleaned);
+    return s;
+  }
+
+  /**
+   * Fallback mandiri merender formula LaTeX ke Canvas PNG apabila CDN MathJax offline.
+   */
+  function renderLatexFallbackCanvas(tex, opts) {
+    const o = opts || {};
+    const readable = latexToReadableUnicode(tex);
+    const scale = 2.5;
+    const fontPx = Math.round((Number(o.fontSizePx) || 19) * scale);
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+    mCtx.font = 'italic ' + fontPx + 'px "Cambria Math", Georgia, "Times New Roman", serif';
+
+    const rawLines = readable.split(/\s*;\s*|\n/).filter(Boolean);
+    const lines = rawLines.length ? rawLines : [readable || String(tex || '')];
+    let maxW = 120;
+    lines.forEach(function (ln) {
+      maxW = Math.max(maxW, Math.ceil(mCtx.measureText(ln).width));
+    });
+
+    const padX = Math.round(24 * scale);
+    const padY = Math.round(14 * scale);
+    const lineH = Math.round(fontPx * 1.45);
+    const outW = Math.min(1800, Math.max(220, maxW + padX * 2));
+    const outH = Math.max(72, lines.length * lineH + padY * 2);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = o.background || '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'italic ' + fontPx + 'px "Cambria Math", Georgia, "Times New Roman", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    lines.forEach(function (ln, idx) {
+      const y = padY + lineH * (idx + 0.5);
+      ctx.fillText(ln, outW / 2, y, outW - padX);
+    });
+
+    return buildVisualAssetResult(canvas.toDataURL('image/png'), outW, outH, {
+      dpiScale: scale,
+      kind: 'math-block',
+      fallback: true
+    });
+  }
+
+  /**
+   * Merender blok formula LaTeX ($$...$$) menjadi PNG 300 DPI tajam via MathJax 3.
+   */
+  async function renderLatexToPng(tex, opts) {
+    const o = opts || {};
+    const cleanTex = String(tex || '').trim();
+    if (!cleanTex) {
+      throw new Error('Ekspresi LaTeX kosong.');
+    }
+
+    const displayMode = o.displayMode !== false;
+    const fontSizePx = Number(o.fontSizePx) || 19;
+    const cacheId = hashKey('math|' + (displayMode ? 'D|' : 'I|') + fontSizePx + '|' + cleanTex);
+    if (memoryAssetCache.has(cacheId)) {
+      return memoryAssetCache.get(cacheId);
+    }
+
+    try {
+      const MJ = await ensureMathJaxLoaded();
+      const wrapper = MJ.tex2svg(cleanTex, {
+        display: displayMode,
+        em: fontSizePx,
+        ex: fontSizePx * 0.52,
+        containerWidth: 680
+      });
+      const svgEl = wrapper && wrapper.querySelector ? wrapper.querySelector('svg') : null;
+      if (!svgEl) {
+        throw new Error('MathJax tidak menghasilkan elemen SVG.');
+      }
+
+      const clone = svgEl.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('style', 'color:#0f172a;background:transparent;');
+
+      let wPx = parseSvgLengthPx(clone.getAttribute('width'), fontSizePx);
+      let hPx = parseSvgLengthPx(clone.getAttribute('height'), fontSizePx);
+      const vbAttr = clone.getAttribute('viewBox');
+      if ((!wPx || !hPx) && vbAttr) {
+        const vb = vbAttr.trim().split(/[\s,]+/).map(Number);
+        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+          wPx = wPx || (vb[2] / 52);
+          hPx = hPx || (vb[3] / 52);
+        }
+      }
+      wPx = Math.min(720, Math.max(28, Math.ceil(wPx || 180)));
+      hPx = Math.min(340, Math.max(22, Math.ceil(hPx || 44)));
+
+      clone.setAttribute('width', wPx + 'px');
+      clone.setAttribute('height', hPx + 'px');
+
+      const svgStr = new XMLSerializer().serializeToString(clone);
+      const asset = await rasterizeSvgToPng(svgStr, wPx, hPx, {
+        scale: 3.0,
+        padPx: 8,
+        background: o.background || '#ffffff',
+        kind: 'math-block'
+      });
+
+      memoryAssetCache.set(cacheId, asset);
+      return asset;
+    } catch (err) {
+      console.warn('[VisualEngine] MathJax fallback ke Canvas Unicode:', err);
+      const fb = renderLatexFallbackCanvas(cleanTex, o);
+      memoryAssetCache.set(cacheId, fb);
+      return fb;
+    }
+  }
+
+  // ---------------------- 3. MESIN GRAFIK DATA (chart-json -> Chart.js / Fallback Canvas) ----------------------
+  function parseChartJsonSpec(rawText) {
+    if (rawText && typeof rawText === 'object') return normalizeChartSpecObject(rawText);
+
+    let cleaned = String(rawText || '')
+      .replace(/^\s*\x60\x60\x60(?:chart-json|chartjs|chart|json)?\s*/i, '')
+      .replace(/\s*\x60\x60\x60\s*$/i, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:\\])\/\/[^\r\n]*/g, '$1')
+      .trim();
+
+    // Ambil blok objek JSON utama { ... } jika ada catatan teks di luar kurung kurawal
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+    }
+    cleaned = cleaned.replace(/,\s*([}\]])/g, '$1').trim();
+
+    let parsed = null;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch (_) {
+      // Pemulihan ringan bila AI memakai kutip tunggal pada kunci/string JSON
+      const singleFixed = cleaned
+        .replace(/([{,]\s*)'([^']+)'\s*:/g, '$1"$2":')
+        .replace(/:\s*'([^']*)'(\s*[,}\]])/g, ': "$1"$2');
+      parsed = JSON.parse(singleFixed);
+    }
+
     if (!parsed || typeof parsed !== 'object') {
       throw new Error('Format JSON grafik tidak valid.');
     }
+    return normalizeChartSpecObject(parsed);
+  }
+
+  /**
+   * Menormalisasi baik format ringkas ({ type, title, labels, datasets })
+   * maupun format native Chart.js v4 ({ type, data: { labels, datasets }, options: { ... } }).
+   */
+  function normalizeChartSpecObject(parsed) {
     const allowedTypes = ['line', 'bar', 'pie', 'doughnut', 'scatter', 'radar'];
     const rawType = String(parsed.type || 'line').toLowerCase();
     const chartType = allowedTypes.includes(rawType) ? rawType : 'line';
-    const labels = Array.isArray(parsed.labels) ? parsed.labels.map(String) : [];
 
-    let datasets = Array.isArray(parsed.datasets) ? parsed.datasets : [];
+    const nestedData = (parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data))
+      ? parsed.data
+      : null;
+    const nestedOpts = (parsed.options && typeof parsed.options === 'object') ? parsed.options : {};
+    const nestedPlugins = (nestedOpts.plugins && typeof nestedOpts.plugins === 'object') ? nestedOpts.plugins : {};
+    const nestedScales = (nestedOpts.scales && typeof nestedOpts.scales === 'object') ? nestedOpts.scales : {};
+
+    const rawLabels = Array.isArray(parsed.labels)
+      ? parsed.labels
+      : (nestedData && Array.isArray(nestedData.labels) ? nestedData.labels : []);
+    let labels = rawLabels.map(String);
+
+    let datasets = Array.isArray(parsed.datasets)
+      ? parsed.datasets
+      : (nestedData && Array.isArray(nestedData.datasets) ? nestedData.datasets : []);
     if (!datasets.length && Array.isArray(parsed.data)) {
       datasets = [{ label: parsed.seriesLabel || parsed.title || 'Data', data: parsed.data }];
     }
 
+    const coerceDatum = function (v) {
+      if (v == null) return null;
+      if (typeof v === 'number') return isFinite(v) ? v : null;
+      if (typeof v === 'object') {
+        const x = Number(String(v.x != null ? v.x : 0).replace(',', '.'));
+        const y = Number(String(v.y != null ? v.y : 0).replace(',', '.'));
+        return { x: isFinite(x) ? x : 0, y: isFinite(y) ? y : 0 };
+      }
+      const numMatch = String(v).replace(',', '.').match(/-?\d+(?:\.\d+)?/);
+      return numMatch ? Number(numMatch[0]) : 0;
+    };
+
     const normDatasets = datasets.map(function (ds, idx) {
       const pal = CHART_PALETTE[idx % CHART_PALETTE.length];
       const isPie = chartType === 'pie' || chartType === 'doughnut';
-      const dataArr = Array.isArray(ds.data) ? ds.data : [];
+      const dataArr = Array.isArray(ds.data) ? ds.data.map(coerceDatum) : [];
       const multiColors = dataArr.map(function (_v, cIdx) {
         return CHART_PALETTE[cIdx % CHART_PALETTE.length].border;
       });
@@ -498,18 +641,238 @@
       };
     });
 
+    if (!labels.length && normDatasets.length && chartType !== 'scatter') {
+      labels = normDatasets[0].data.map(function (_v, idx) { return String(idx + 1); });
+    }
+
+    const titleFromOpts = nestedPlugins.title && typeof nestedPlugins.title.text === 'string'
+      ? nestedPlugins.title.text
+      : '';
+    const xFromOpts = nestedScales.x && nestedScales.x.title && nestedScales.x.title.text
+      ? nestedScales.x.title.text
+      : '';
+    const yFromOpts = nestedScales.y && nestedScales.y.title && nestedScales.y.title.text
+      ? nestedScales.y.title.text
+      : '';
+
+    const title = String(parsed.title || titleFromOpts || '').trim();
     return {
       type: chartType,
-      title: String(parsed.title || '').trim(),
-      caption: String(parsed.caption || parsed.title || '').trim(),
-      xLabel: String(parsed.xLabel || parsed.xAxis || '').trim(),
-      yLabel: String(parsed.yLabel || parsed.yAxis || '').trim(),
+      title: title,
+      caption: String(parsed.caption || title || '').trim(),
+      xLabel: String(parsed.xLabel || parsed.xAxis || xFromOpts || '').trim(),
+      yLabel: String(parsed.yLabel || parsed.yAxis || yFromOpts || '').trim(),
       labels: labels,
       datasets: normDatasets,
       beginAtZero: parsed.beginAtZero !== false
     };
   }
 
+  /**
+   * Fallback mandiri menggambar grafik garis/batang/lingkaran langsung di Canvas HTML5
+   * apabila CDN Chart.js sedang offline atau diblokir jaringan sekolah.
+   */
+  function renderChartFallbackCanvas(spec, widthPx, heightPx) {
+    const canvas = document.createElement('canvas');
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, widthPx, heightPx);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, widthPx - 2, heightPx - 2);
+
+    if (spec.title) {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 22px Inter, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(spec.title.slice(0, 68), widthPx / 2, 38);
+    }
+
+    // Mode Pie / Doughnut mandiri
+    if (spec.type === 'pie' || spec.type === 'doughnut') {
+      const ds0 = (spec.datasets && spec.datasets[0]) || { data: [] };
+      const vals = (ds0.data || []).map(function (v) { return Math.max(0, Number(v) || 0); });
+      const sum = vals.reduce(function (a, b) { return a + b; }, 0) || 1;
+      const cx = widthPx * 0.36;
+      const cy = heightPx * 0.54;
+      const radius = Math.min(widthPx * 0.25, heightPx * 0.34);
+      let startAng = -Math.PI / 2;
+
+      vals.forEach(function (v, idx) {
+        const slice = (v / sum) * Math.PI * 2;
+        const col = CHART_PALETTE[idx % CHART_PALETTE.length].border;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, startAng, startAng + slice);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        startAng += slice;
+      });
+
+      if (spec.type === 'doughnut') {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * 0.48, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }
+
+      // Legenda kanan
+      const legX = widthPx * 0.65;
+      let legY = 110;
+      ctx.textAlign = 'left';
+      ctx.font = '15px Inter, Arial, sans-serif';
+      vals.forEach(function (v, idx) {
+        const col = CHART_PALETTE[idx % CHART_PALETTE.length].border;
+        const lbl = (spec.labels && spec.labels[idx]) ? spec.labels[idx] : ('Kategori ' + (idx + 1));
+        const pct = Math.round((v / sum) * 100);
+        ctx.fillStyle = col;
+        ctx.fillRect(legX, legY - 12, 16, 16);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillText(String(lbl).slice(0, 24) + ' (' + v + ' • ' + pct + '%)', legX + 24, legY + 1);
+        legY += 30;
+      });
+
+      return buildVisualAssetResult(canvas.toDataURL('image/png'), widthPx, heightPx, {
+        dpiScale: 2.2,
+        kind: 'chart',
+        title: spec.title,
+        caption: spec.caption,
+        fallback: true
+      });
+    }
+
+    const pad = { top: 76, right: 44, bottom: 78, left: 86 };
+    const plotW = widthPx - pad.left - pad.right;
+    const plotH = heightPx - pad.top - pad.bottom;
+
+    const numericVals = [];
+    (spec.datasets || []).forEach(function (ds) {
+      (ds.data || []).forEach(function (v) {
+        const n = typeof v === 'object' && v ? Number(v.y) : Number(v);
+        if (isFinite(n)) numericVals.push(n);
+      });
+    });
+    const maxV = Math.max(1, Math.max.apply(null, numericVals.length ? numericVals : [10]));
+    const minV = spec.beginAtZero
+      ? Math.min(0, Math.min.apply(null, numericVals.length ? numericVals : [0]))
+      : Math.min.apply(null, numericVals.length ? numericVals : [0]);
+    const spanV = Math.max(0.001, maxV - minV);
+
+    // Garis kisi horizontal & skala Y
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.2;
+    ctx.fillStyle = '#475569';
+    ctx.font = '14px Inter, Arial, sans-serif';
+    ctx.textAlign = 'right';
+    for (let g = 0; g <= 5; g++) {
+      const val = minV + (spanV * g) / 5;
+      const gy = pad.top + plotH - (plotH * g) / 5;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, gy);
+      ctx.lineTo(pad.left + plotW, gy);
+      ctx.stroke();
+      ctx.fillText(Number(val.toFixed(1)).toString(), pad.left - 10, gy + 5);
+    }
+
+    // Sumbu X dan Y
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, pad.top);
+    ctx.lineTo(pad.left, pad.top + plotH);
+    ctx.lineTo(pad.left + plotW, pad.top + plotH);
+    ctx.stroke();
+
+    const labels = spec.labels || [];
+    const nPts = Math.max(1, labels.length);
+    const stepX = nPts > 1 ? (plotW / (spec.type === 'bar' ? nPts : (nPts - 1))) : plotW;
+
+    // Label sumbu X
+    ctx.fillStyle = '#334155';
+    ctx.font = '14px Inter, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    labels.forEach(function (lbl, idx) {
+      const lx = spec.type === 'bar' ? (pad.left + stepX * (idx + 0.5)) : (pad.left + stepX * idx);
+      ctx.fillText(String(lbl).slice(0, 14), lx, pad.top + plotH + 24);
+    });
+
+    // Gambar seri data
+    const dsCount = Math.max(1, (spec.datasets || []).length);
+    (spec.datasets || []).forEach(function (ds, dIdx) {
+      const pal = CHART_PALETTE[dIdx % CHART_PALETTE.length];
+      const strokeCol = typeof ds.borderColor === 'string' ? ds.borderColor : pal.border;
+      ctx.strokeStyle = strokeCol;
+      ctx.fillStyle = strokeCol;
+      ctx.lineWidth = 3;
+
+      if (spec.type === 'bar') {
+        const groupW = stepX * 0.72;
+        const barW = Math.max(10, groupW / dsCount - 4);
+        (ds.data || []).forEach(function (v, idx) {
+          const num = typeof v === 'object' && v ? Number(v.y) : Number(v);
+          const norm = ((isFinite(num) ? num : 0) - minV) / spanV;
+          const bh = Math.max(2, norm * plotH);
+          const bx = pad.left + idx * stepX + (stepX - groupW) / 2 + dIdx * (barW + 4);
+          const by = pad.top + plotH - bh;
+          ctx.fillRect(bx, by, barW, bh);
+        });
+      } else {
+        ctx.beginPath();
+        (ds.data || []).forEach(function (v, idx) {
+          const num = typeof v === 'object' && v ? Number(v.y) : Number(v);
+          const px = pad.left + idx * stepX;
+          const py = pad.top + plotH - (((isFinite(num) ? num : 0) - minV) / spanV) * plotH;
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        (ds.data || []).forEach(function (v, idx) {
+          const num = typeof v === 'object' && v ? Number(v.y) : Number(v);
+          const px = pad.left + idx * stepX;
+          const py = pad.top + plotH - (((isFinite(num) ? num : 0) - minV) / spanV) * plotH;
+          ctx.beginPath();
+          ctx.arc(px, py, 5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    });
+
+    // Label judul sumbu X & Y
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 16px Inter, Arial, sans-serif';
+    if (spec.xLabel) {
+      ctx.textAlign = 'center';
+      ctx.fillText(spec.xLabel, pad.left + plotW / 2, heightPx - 18);
+    }
+    if (spec.yLabel) {
+      ctx.save();
+      ctx.translate(26, pad.top + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.fillText(spec.yLabel, 0, 0);
+      ctx.restore();
+    }
+
+    return buildVisualAssetResult(canvas.toDataURL('image/png'), widthPx, heightPx, {
+      dpiScale: 2.2,
+      kind: 'chart',
+      title: spec.title,
+      caption: spec.caption,
+      fallback: true
+    });
+  }
+
+  /**
+   * Merender spesifikasi grafik `chart-json` menjadi PNG tajam via Chart.js v4
+   * (dengan fallback otomatis ke Canvas HTML5 apabila CDN tidak terjangkau).
+   */
   async function renderChartJsonToPng(rawSpec, opts) {
     const o = opts || {};
     const keyStr = typeof rawSpec === 'string' ? rawSpec : JSON.stringify(rawSpec);
@@ -519,39 +882,48 @@
     }
 
     const spec = parseChartJsonSpec(rawSpec);
-    const ChartCtor = await ensureChartJsLoaded();
-
     const widthPx = Number(o.widthPx) || 1080;
     const heightPx = Number(o.heightPx) || 560;
+
+    let ChartCtor = null;
+    try {
+      ChartCtor = await ensureChartJsLoaded();
+    } catch (cdnErr) {
+      console.warn('[VisualEngine] CDN Chart.js tidak terjangkau, memakai fallback Canvas:', cdnErr);
+      const fbAsset = renderChartFallbackCanvas(spec, widthPx, heightPx);
+      memoryAssetCache.set(cacheId, fbAsset);
+      return fbAsset;
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = widthPx;
     canvas.height = heightPx;
+    const ctx = canvas.getContext('2d');
 
     const whiteBgPlugin = {
-      id: 'agWhiteBg',
+      id: 'adminguruWhiteBg',
       beforeDraw: function (chart) {
         const c = chart.ctx;
         c.save();
         c.fillStyle = '#ffffff';
         c.fillRect(0, 0, chart.width, chart.height);
-        c.strokeStyle = '#cbd5e1';
-        c.lineWidth = 2;
-        c.strokeRect(1, 1, chart.width - 2, chart.height - 2);
         c.restore();
       }
     };
 
-    const isCircular = spec.type === 'pie' || spec.type === 'doughnut' || spec.type === 'radar';
-    const scales = isCircular ? {} : {
+    const isRadial = spec.type === 'pie' || spec.type === 'doughnut' || spec.type === 'radar';
+    const scalesConfig = isRadial ? {} : {
       x: {
         title: {
           display: Boolean(spec.xLabel),
           text: spec.xLabel,
-          color: '#0f172a',
-          font: { family: 'Inter, Arial, sans-serif', size: 18, weight: 'bold' }
+          color: '#1e293b',
+          font: { size: 16, weight: 'bold', family: 'Inter, Arial, sans-serif' }
         },
-        ticks: { color: '#334155', font: { size: 15 } },
+        ticks: {
+          color: '#334155',
+          font: { size: 14, family: 'Inter, Arial, sans-serif' }
+        },
         grid: { color: '#e2e8f0' }
       },
       y: {
@@ -559,17 +931,20 @@
         title: {
           display: Boolean(spec.yLabel),
           text: spec.yLabel,
-          color: '#0f172a',
-          font: { family: 'Inter, Arial, sans-serif', size: 18, weight: 'bold' }
+          color: '#1e293b',
+          font: { size: 16, weight: 'bold', family: 'Inter, Arial, sans-serif' }
         },
-        ticks: { color: '#334155', font: { size: 15 } },
+        ticks: {
+          color: '#334155',
+          font: { size: 14, family: 'Inter, Arial, sans-serif' }
+        },
         grid: { color: '#e2e8f0' }
       }
     };
 
     let chartInstance = null;
     try {
-      chartInstance = new ChartCtor(canvas.getContext('2d'), {
+      chartInstance = new ChartCtor(ctx, {
         type: spec.type,
         data: {
           labels: spec.labels,
@@ -579,27 +954,26 @@
           responsive: false,
           animation: false,
           devicePixelRatio: 1,
-          layout: { padding: { top: 22, right: 28, bottom: 20, left: 22 } },
+          layout: { padding: { top: 18, right: 26, bottom: 18, left: 20 } },
           plugins: {
             title: {
               display: Boolean(spec.title),
               text: spec.title,
               color: '#0f172a',
-              font: { family: 'Inter, Arial, sans-serif', size: 22, weight: 'bold' },
+              font: { size: 21, weight: 'bold', family: 'Inter, Arial, sans-serif' },
               padding: { bottom: 14 }
             },
             legend: {
-              display: true,
-              position: isCircular ? 'right' : 'top',
+              display: spec.datasets.length > 1 || spec.type === 'pie' || spec.type === 'doughnut',
+              position: 'bottom',
               labels: {
                 color: '#1e293b',
-                font: { family: 'Inter, Arial, sans-serif', size: 15, weight: '600' },
-                boxWidth: 18,
-                padding: 14
+                font: { size: 14, family: 'Inter, Arial, sans-serif' },
+                padding: 16
               }
             }
           },
-          scales: scales
+          scales: scalesConfig
         },
         plugins: [whiteBgPlugin]
       });
@@ -613,6 +987,11 @@
       });
       memoryAssetCache.set(cacheId, asset);
       return asset;
+    } catch (chartErr) {
+      console.warn('[VisualEngine] Chart.js gagal merender, memakai fallback Canvas:', chartErr);
+      const fbAsset = renderChartFallbackCanvas(spec, widthPx, heightPx);
+      memoryAssetCache.set(cacheId, fbAsset);
+      return fbAsset;
     } finally {
       if (chartInstance && typeof chartInstance.destroy === 'function') {
         chartInstance.destroy();
@@ -620,34 +999,47 @@
     }
   }
 
-  // ---------------------- 4. DIAGRAM VEKTOR (`svg-diagram` -> PNG AMAN) ----------------------
+  // ---------------------- 4. DIAGRAM VEKTOR (`svg-diagram` -> PNG AMAN + AUTO-REPAIR XML) ----------------------
   function sanitizeSvgMarkup(rawSvg) {
-    let text = String(rawSvg || '').trim();
+    let text = String(rawSvg || '')
+      .replace(/^\s*\x60\x60\x60(?:svg-diagram|diagram-svg|svg|xml|html)?\s*/i, '')
+      .replace(/\s*\x60\x60\x60\s*$/i, '')
+      .trim();
     let caption = '';
 
     const capMatch = text.match(/<!--\s*(?:caption|judul)\s*:\s*([^-->]+?)-->/i);
     if (capMatch) caption = capMatch[1].trim();
 
     const startIdx = text.search(/<svg[\s>]/i);
-    const endIdx = text.search(/<\/svg>/i);
-    if (startIdx < 0 || endIdx < 0) {
-      throw new Error('Blok svg-diagram tidak berisi tag <svg>...</svg> yang lengkap.');
+    if (startIdx < 0) {
+      throw new Error('Blok svg-diagram tidak berisi tag <svg> yang valid.');
     }
-    text = text.slice(startIdx, endIdx + 6);
+    const endIdx = text.search(/<\/svg>/i);
+    text = endIdx >= 0 ? text.slice(startIdx, endIdx + 6) : (text.slice(startIdx) + '</svg>');
 
+    // Sanitasi keamanan ketat + auto-escape karakter '&' mentah (penyebab utama parsererror XML)
     text = text
       .replace(/<script[\s\S]*?<\/script>/gi, '')
       .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
       .replace(/<(?:iframe|object|embed|audio|video)[\s\S]*?<\/(?:iframe|object|embed|audio|video)>/gi, '')
       .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/(?:xlink:)?href\s*=\s*(?:"(?:javascript:|https?:|\/\/)[^"]*"|'(?:javascript:|https?:|\/\/)[^']*')/gi, '');
+      .replace(/(?:xlink:)?href\s*=\s*(?:"(?:javascript:|https?:|\/\/)[^"]*"|'(?:javascript:|https?:|\/\/)[^']*')/gi, '')
+      .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;');
 
     const parser = new DOMParser();
     const xmlDoc = parser.parseFromString(text, 'image/svg+xml');
     const parseErr = xmlDoc.querySelector('parsererror');
-    const svgEl = xmlDoc.documentElement;
+    let svgEl = xmlDoc.documentElement;
+
+    // Fallback pemulihan: jika XML ketat masih gagal (mis. atribut tak berpetik / tag belum tertutup),
+    // parse melalui parser HTML toleran lalu serialisasikan ulang menjadi XML SVG valid
     if (parseErr || !svgEl || svgEl.nodeName.toLowerCase() !== 'svg') {
-      throw new Error('Sintaks XML pada svg-diagram tidak valid.');
+      const htmlDoc = parser.parseFromString(text, 'text/html');
+      const recoveredSvg = htmlDoc ? htmlDoc.querySelector('svg') : null;
+      if (!recoveredSvg) {
+        throw new Error('Sintaks XML pada svg-diagram tidak dapat dipulihkan.');
+      }
+      svgEl = recoveredSvg;
     }
 
     if (!svgEl.getAttribute('xmlns')) {
@@ -656,8 +1048,9 @@
 
     let w = parseSvgLengthPx(svgEl.getAttribute('width'), 16);
     let h = parseSvgLengthPx(svgEl.getAttribute('height'), 16);
-    const vbAttr = svgEl.getAttribute('viewBox');
+    const vbAttr = svgEl.getAttribute('viewBox') || svgEl.getAttribute('viewbox');
     if (vbAttr) {
+      svgEl.setAttribute('viewBox', vbAttr);
       const vb = vbAttr.trim().split(/[\s,]+/).map(Number);
       if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
         if (!w) w = vb[2];
@@ -690,138 +1083,229 @@
       return memoryAssetCache.get(cacheId);
     }
 
-    const clean = sanitizeSvgMarkup(rawSvg);
-    const asset = await rasterizeSvgToPng(clean.svgString, clean.widthPx, clean.heightPx, {
-      scale: 2.5,
-      padPx: 10,
-      background: '#ffffff',
-      kind: 'svg-diagram',
-      caption: clean.caption
-    });
+    try {
+      const clean = sanitizeSvgMarkup(rawSvg);
+      const asset = await rasterizeSvgToPng(clean.svgString, clean.widthPx, clean.heightPx, {
+        scale: 2.5,
+        padPx: 10,
+        background: '#ffffff',
+        kind: 'svg-diagram',
+        caption: clean.caption
+      });
 
-    memoryAssetCache.set(cacheId, asset);
-    return asset;
+      memoryAssetCache.set(cacheId, asset);
+      return asset;
+    } catch (err) {
+      console.warn('[VisualEngine] Fallback kartu diagram digunakan:', err);
+      const capMatch = String(rawSvg || '').match(/<!--\s*(?:caption|judul)\s*:\s*([^-->]+?)-->/i);
+      const fallbackAsset = buildImagePlaceholderAsset({
+        prompt: capMatch ? capMatch[1].trim() : 'Diagram skematis pendukung pembelajaran',
+        caption: capMatch ? capMatch[1].trim() : 'Diagram Konsep Pembelajaran',
+        style: 'diagram skematis'
+      });
+      fallbackAsset.kind = 'svg-diagram-fallback';
+      memoryAssetCache.set(cacheId, fallbackAsset);
+      return fallbackAsset;
+    }
   }
 
-  // ---------------------- 5. PAKET 2: GENERATOR ILUSTRASI AI ON-DEMAND ----------------------
+  // ---------------------- 5. GENERATOR ILUSTRASI AI ON-DEMAND & HYBRID POOL ----------------------
   function parseImagePromptSpec(rawText) {
     if (rawText && typeof rawText === 'object') {
       return {
-        prompt: String(rawText.prompt || rawText.deskripsi || '').trim(),
-        caption: String(rawText.caption || rawText.judul || '').trim(),
-        style: String(rawText.style || 'ilustrasi edukatif buku pelajaran modern, bersih, tanpa teks berlebihan').trim(),
+        prompt: String(rawText.prompt || '').trim(),
+        caption: String(rawText.caption || rawText.title || '').trim(),
+        style: String(rawText.style || 'ilustrasi buku pelajaran modern, bersih, ramah siswa, latar terang').trim(),
         aspect: String(rawText.aspect || '16:9').trim()
       };
     }
 
     const cleaned = String(rawText || '')
-      .replace(/^\s*```(?:image-prompt|img-prompt|json)?\s*/i, '')
-      .replace(/\s*```\s*$/i, '')
+      .replace(/^\s*\x60\x60\x60(?:image-prompt|img-prompt|illustration-prompt|json)?\s*/i, '')
+      .replace(/\s*\x60\x60\x60\s*$/i, '')
       .trim();
 
-    if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
       try {
-        const obj = JSON.parse(cleaned.replace(/,\s*([}\]])/g, '$1'));
+        const jsonStr = cleaned.slice(firstBrace, lastBrace + 1).replace(/,\s*([}\]])/g, '$1');
+        const obj = JSON.parse(jsonStr);
         return {
-          prompt: String(obj.prompt || obj.deskripsi || cleaned).trim(),
-          caption: String(obj.caption || obj.judul || '').trim(),
-          style: String(obj.style || 'ilustrasi edukatif buku pelajaran modern, bersih, ramah siswa').trim(),
+          prompt: String(obj.prompt || obj.description || '').trim(),
+          caption: String(obj.caption || obj.judul || obj.title || '').trim(),
+          style: String(obj.style || 'ilustrasi buku pelajaran modern, bersih, ramah siswa, latar terang').trim(),
           aspect: String(obj.aspect || '16:9').trim()
         };
       } catch (_) {}
     }
 
-    const capMatch = cleaned.match(/(?:^|\n)\s*(?:caption|judul|keterangan)\s*:\s*(.+)/i);
-    const promptOnly = cleaned
-      .replace(/(?:^|\n)\s*(?:caption|judul|keterangan)\s*:\s*.+/ig, '')
-      .replace(/^\s*(?:prompt|deskripsi)\s*:\s*/i, '')
-      .trim();
+    // Fallback parsing berbasis baris "prompt: ..." / "caption: ..."
+    const pMatch = cleaned.match(/(?:^|\n)\s*prompt\s*:\s*(.+)/i);
+    const cMatch = cleaned.match(/(?:^|\n)\s*(?:caption|judul|keterangan)\s*:\s*(.+)/i);
+    const sMatch = cleaned.match(/(?:^|\n)\s*style\s*:\s*(.+)/i);
+    const aMatch = cleaned.match(/(?:^|\n)\s*aspect\s*:\s*(.+)/i);
 
     return {
-      prompt: promptOnly || cleaned,
-      caption: capMatch ? capMatch[1].trim() : promptOnly.slice(0, 90),
-      style: 'ilustrasi edukatif buku pelajaran modern, latar terang, jelas, ramah siswa',
-      aspect: '16:9'
+      prompt: (pMatch ? pMatch[1] : cleaned).trim(),
+      caption: cMatch ? cMatch[1].trim() : '',
+      style: sMatch ? sMatch[1].trim() : 'ilustrasi buku pelajaran modern, bersih, ramah siswa, latar terang',
+      aspect: aMatch ? aMatch[1].trim() : '16:9'
     };
   }
 
-  function getImagePromptCacheKey(rawSpec) {
+  function loadPersistentImageCache() {
+    if (persistentImgCache) return persistentImgCache;
+    try {
+      const raw = localStorage.getItem(IMG_CACHE_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      persistentImgCache = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      persistentImgCache = {};
+    }
+    return persistentImgCache;
+  }
+
+  function savePersistentImageCache() {
+    if (!persistentImgCache) return;
+    try {
+      const keys = Object.keys(persistentImgCache);
+      if (keys.length > MAX_PERSISTENT_IMAGES) {
+        keys.sort(function (a, b) {
+          return (persistentImgCache[a].savedAt || 0) - (persistentImgCache[b].savedAt || 0);
+        });
+        while (keys.length > MAX_PERSISTENT_IMAGES) {
+          const oldest = keys.shift();
+          delete persistentImgCache[oldest];
+        }
+      }
+      localStorage.setItem(IMG_CACHE_STORAGE_KEY, JSON.stringify(persistentImgCache));
+    } catch (_) {
+      // Abaikan bila localStorage hampir penuh (tetap aman tersimpan di memoryAssetCache)
+    }
+  }
+
+  function getIllustrationCacheKey(rawSpec) {
     const spec = parseImagePromptSpec(rawSpec);
-    return hashKey('aiimg|' + spec.aspect + '|' + spec.style + '|' + spec.prompt);
-  }
-
-  function loadAiImageStore() {
-    try {
-      const raw = localStorage.getItem(AI_IMG_CACHE_KEY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return (parsed && typeof parsed === 'object') ? parsed : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  function saveAiImageToStore(key, entry) {
-    const store = loadAiImageStore();
-    store[key] = Object.assign({}, entry, { savedAt: Date.now() });
-
-    const keys = Object.keys(store).sort(function (a, b) {
-      return (store[b].savedAt || 0) - (store[a].savedAt || 0);
-    });
-    while (keys.length > MAX_CACHED_AI_IMAGES) {
-      const dropKey = keys.pop();
-      delete store[dropKey];
-    }
-
-    try {
-      localStorage.setItem(AI_IMG_CACHE_KEY, JSON.stringify(store));
-    } catch (_) {
-      const keep = keys.slice(0, Math.max(1, Math.floor(keys.length / 2)));
-      const slim = {};
-      keep.forEach(function (k) { slim[k] = store[k]; });
-      slim[key] = store[key];
-      try { localStorage.setItem(AI_IMG_CACHE_KEY, JSON.stringify(slim)); } catch (__) {}
-    }
+    return hashKey('aiimg|' + spec.prompt.toLowerCase() + '|' + spec.style.toLowerCase() + '|' + spec.aspect);
   }
 
   function getCachedIllustration(rawSpec) {
-    const key = getImagePromptCacheKey(rawSpec);
+    const key = getIllustrationCacheKey(rawSpec);
     if (memoryAssetCache.has(key)) return memoryAssetCache.get(key);
-    const store = loadAiImageStore();
+    const store = loadPersistentImageCache();
     if (store[key] && store[key].dataUrl) {
-      memoryAssetCache.set(key, store[key]);
-      return store[key];
+      const entry = store[key];
+      const asset = buildVisualAssetResult(entry.dataUrl, entry.widthPx, entry.heightPx, {
+        dpiScale: entry.dpiScale || 2.0,
+        kind: 'ai-image',
+        caption: entry.caption || parseImagePromptSpec(rawSpec).caption,
+        provider: entry.provider || '',
+        model: entry.model || ''
+      });
+      memoryAssetCache.set(key, asset);
+      return asset;
     }
     return null;
   }
 
-  async function normalizeGeneratedImageDataUrl(rawDataUrl, caption, metaExtra) {
-    const img = await loadImageElement(rawDataUrl, 10000);
-    const maxW = 960;
-    const maxH = 640;
-    let w = img.naturalWidth || img.width || 800;
-    let h = img.naturalHeight || img.height || 450;
+  function storeCachedIllustration(rawSpec, asset) {
+    const key = getIllustrationCacheKey(rawSpec);
+    memoryAssetCache.set(key, asset);
+    const store = loadPersistentImageCache();
+    store[key] = {
+      dataUrl: asset.dataUrl,
+      widthPx: asset.widthPx,
+      heightPx: asset.heightPx,
+      dpiScale: asset.dpiScale || 2.0,
+      caption: asset.caption || '',
+      provider: asset.provider || '',
+      model: asset.model || '',
+      savedAt: Date.now()
+    };
+    savePersistentImageCache();
+  }
 
-    if (w > maxW || h > maxH) {
-      const ratio = Math.min(maxW / w, maxH / h);
-      w = Math.round(w * ratio);
-      h = Math.round(h * ratio);
+  /**
+   * Mengompresi & menormalisasi gambar hasil API (data URL atau HTTP URL) ke JPEG/PNG
+   * berdimensi proporsional (maks 1120px) agar ringan di DOCX, PDF, dan cache browser.
+   */
+  function normalizeGeneratedImageAsset(srcUrl, metaExtra) {
+    return new Promise(function (resolve, reject) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      let settled = false;
+      const timer = setTimeout(function () {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Timeout memuat gambar hasil AI.'));
+        }
+      }, 15000);
+
+      img.onload = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          const maxDim = 1120;
+          let w = img.naturalWidth || img.width || 960;
+          let h = img.naturalHeight || img.height || 540;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const jpgUrl = canvas.toDataURL('image/jpeg', 0.88);
+          resolve(buildVisualAssetResult(jpgUrl, w, h, Object.assign({
+            dpiScale: 2.0,
+            kind: 'ai-image'
+          }, metaExtra || {})));
+        } catch (err) {
+          if (String(srcUrl || '').startsWith('data:image/')) {
+            resolve(buildVisualAssetResult(srcUrl, img.naturalWidth || 960, img.naturalHeight || 540, Object.assign({
+              dpiScale: 2.0,
+              kind: 'ai-image'
+            }, metaExtra || {})));
+          } else {
+            reject(err);
+          }
+        }
+      };
+
+      img.onerror = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('Gambar hasil AI tidak dapat dibaca browser.'));
+      };
+      img.src = srcUrl;
+    });
+  }
+
+  /**
+   * Mengambil daftar API Key yang mendukung pembuatan gambar (Gemini & OpenAI)
+   * dari Hybrid Pool aktif (Pribadi Guru + Pool Bersama Sekolah dari Admin).
+   */
+  function getImageCapableKeys() {
+    let pool = [];
+    if (AG.gemini && typeof AG.gemini.getEffectiveKeyPool === 'function') {
+      pool = AG.gemini.getEffectiveKeyPool({ onlyUsable: true }).keys || [];
+    } else if (state.currentUser && Array.isArray(state.currentUser.apiKeys)) {
+      pool = state.currentUser.apiKeys.filter(function (k) {
+        return k && k.status !== 'invalid' && k.status !== 'quota_empty';
+      });
     }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-
-    const outDataUrl = canvas.toDataURL('image/jpeg', 0.88);
-    return buildVisualAssetResult(outDataUrl, w, h, Object.assign({
-      dpiScale: 2.2,
-      kind: 'ai-image',
-      caption: caption || ''
-    }, metaExtra || {}));
+    return pool.filter(function (k) {
+      const p = String(k.provider || 'gemini').toLowerCase();
+      return (p === 'gemini' || p === 'openai') && String(k.key || '').trim().length >= 15;
+    });
   }
 
   async function generateViaGeminiImageApi(keyObj, fullPrompt, aspect) {
@@ -829,7 +1313,13 @@
       ? AG.gemini.sanitizeApiKey(keyObj.key)
       : String(keyObj.key || '').trim();
 
-    const flashImgModels = ['gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation'];
+    // Urutan model gambar Gemini aktif 2026 (Flash Image terlebih dulu karena kuota lebih ramah)
+    const flashImgModels = [
+      'gemini-2.5-flash-image',
+      'gemini-2.5-flash-image-preview',
+      'gemini-3.1-flash-image-preview',
+      'gemini-2.0-flash-exp-image-generation'
+    ];
     let lastErr = null;
 
     for (let i = 0; i < flashImgModels.length; i++) {
@@ -867,7 +1357,7 @@
       }
     }
 
-    const imagenModels = ['imagen-3.0-generate-002', 'imagen-4.0-generate-001'];
+    const imagenModels = ['imagen-4.0-fast-generate-001', 'imagen-4.0-generate-001', 'imagen-3.0-generate-002'];
     const safeAspect = ['1:1', '3:4', '4:3', '9:16', '16:9'].includes(aspect) ? aspect : '16:9';
     for (let j = 0; j < imagenModels.length; j++) {
       const imModel = imagenModels[j];
@@ -913,6 +1403,7 @@
     const size1 = aspect === '1:1' ? '1024x1024' : '1536x1024';
     const sizeDalle = aspect === '1:1' ? '1024x1024' : '1792x1024';
     const attempts = [
+      { model: 'gpt-image-1-mini', size: size1, extra: { quality: 'medium' } },
       { model: 'gpt-image-1', size: size1, extra: { quality: 'medium' } },
       { model: 'dall-e-3', size: sizeDalle, extra: { response_format: 'b64_json', quality: 'standard' } }
     ];
@@ -946,6 +1437,13 @@
             model: a.model
           };
         }
+        if (item && item.url) {
+          return {
+            dataUrl: item.url,
+            provider: 'OpenAI',
+            model: a.model
+          };
+        }
       } catch (err) {
         lastErr = err;
       }
@@ -953,102 +1451,211 @@
     throw lastErr || new Error('Gagal menghasilkan gambar melalui OpenAI Images API.');
   }
 
-  async function generateAiIllustration(rawSpec, opts) {
-    const o = opts || {};
+  /**
+   * Menghasilkan 1 ilustrasi edukatif AI (atau langsung mengambil dari cache bila sudah pernah dibuat).
+   */
+  async function generateAiIllustration(rawSpec) {
     const spec = parseImagePromptSpec(rawSpec);
     if (!spec.prompt) {
-      throw new Error('Deskripsi prompt gambar masih kosong.');
+      throw new Error('Deskripsi prompt ilustrasi kosong.');
     }
 
-    const cacheKey = getImagePromptCacheKey(spec);
-    if (!o.forceRegenerate) {
-      const cached = getCachedIllustration(spec);
-      if (cached) return cached;
+    const cached = getCachedIllustration(spec);
+    if (cached) return cached;
+
+    const keys = getImageCapableKeys();
+    if (!keys.length) {
+      throw new Error('Membutuhkan minimal 1 API Key Google Gemini atau OpenAI (Pribadi / Pool Sekolah) untuk merender ilustrasi AI.');
     }
 
-    // Gunakan Pool Efektif (gabungan API Key Pribadi + Pool Bersama Sekolah)
-    let allKeys = [];
-    if (AG.gemini && typeof AG.gemini.getEffectiveKeyPool === 'function') {
-      allKeys = AG.gemini.getEffectiveKeyPool({ onlyUsable: true }).keys;
-    } else {
-      const user = state.currentUser;
-      allKeys = (user && Array.isArray(user.apiKeys)) ? user.apiKeys : [];
-    }
-    const candidates = allKeys.filter(function (k) {
-      return k && (k.provider === 'gemini' || k.provider === 'openai') &&
-        k.status !== 'invalid' && k.status !== 'quota_empty';
-    });
+    const fullPrompt = spec.prompt +
+      (spec.style ? ('. Gaya visual: ' + spec.style) : '') +
+      '. Ramah pendidikan sekolah, bersih, tajam, tanpa teks panjang bertumpuk, tanpa watermark.';
 
-    if (!candidates.length) {
-      throw new Error('Generator Ilustrasi AI memerlukan minimal 1 API Key Google Gemini atau OpenAI aktif (Pribadi atau Pool Sekolah) di menu 6.');
-    }
-
-    const fullPrompt = spec.prompt + '. Gaya visual: ' + spec.style + '. Kualitas tajam, bersih, cocok dicetak pada lembar ajar sekolah.';
     let lastErr = null;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const keyObj = candidates[i];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
       try {
-        const rawOut = keyObj.provider === 'openai'
-          ? await generateViaOpenAIImageApi(keyObj, fullPrompt, spec.aspect)
-          : await generateViaGeminiImageApi(keyObj, fullPrompt, spec.aspect);
+        const rawRes = k.provider === 'openai'
+          ? await generateViaOpenAIImageApi(k, fullPrompt, spec.aspect)
+          : await generateViaGeminiImageApi(k, fullPrompt, spec.aspect);
 
-        const asset = await normalizeGeneratedImageDataUrl(rawOut.dataUrl, spec.caption, {
-          provider: rawOut.provider,
-          model: rawOut.model,
-          prompt: spec.prompt
+        const asset = await normalizeGeneratedImageAsset(rawRes.dataUrl, {
+          caption: spec.caption,
+          provider: rawRes.provider,
+          model: rawRes.model
         });
 
-        // Catat jatah harian guru bila memakai API Key dari Pool Bersama Sekolah
-        if (keyObj.scope === 'shared' && AG.storage && typeof AG.storage.recordTeacherSharedKeyUsage === 'function' && state.currentUser) {
-          AG.storage.recordTeacherSharedKeyUsage(state.currentUser.id);
-          AG.storage.saveLocalDB();
-          if (AG.gemini && typeof AG.gemini.syncApiKeyHeaderAndConfig === 'function') {
-            AG.gemini.syncApiKeyHeaderAndConfig();
-          }
+        k.hits = (k.hits || 0) + 1;
+        if (k.scope === 'shared' && S && typeof S.recordTeacherSharedKeyUsage === 'function' && state.currentUser) {
+          S.recordTeacherSharedKeyUsage(state.currentUser.id);
         }
+        if (S && typeof S.saveLocalDB === 'function') S.saveLocalDB();
 
-        memoryAssetCache.set(cacheKey, asset);
-        saveAiImageToStore(cacheKey, asset);
+        storeCachedIllustration(spec, asset);
         return asset;
       } catch (err) {
         lastErr = err;
       }
     }
 
-    throw lastErr || new Error('Seluruh API Key Gemini/OpenAI gagal menghasilkan ilustrasi.');
+    throw lastErr || new Error('Seluruh API Key gagal menghasilkan ilustrasi AI.');
   }
 
+  /**
+   * Merender seluruh blok image-prompt yang belum ada di cache pada 1 dokumen Markdown.
+   */
+  async function renderAllPendingAiImagesInMarkdown(rawMd, onProgress) {
+    const info = inspectVisualElementsInMarkdown(rawMd);
+    const pending = (info.images || []).filter(function (item) { return !item.cached; });
+    const summary = {
+      total: info.imagePrompts,
+      generated: 0,
+      skipped: info.cachedImages,
+      failed: []
+    };
+
+    for (let i = 0; i < pending.length; i++) {
+      const item = pending[i];
+      const label = (item.spec && (item.spec.caption || item.spec.prompt))
+        ? String(item.spec.caption || item.spec.prompt).slice(0, 60)
+        : ('Ilustrasi #' + (i + 1));
+
+      if (typeof onProgress === 'function') {
+        onProgress(i + 1, pending.length, label);
+      }
+      try {
+        await generateAiIllustration(item.spec);
+        summary.generated++;
+      } catch (err) {
+        summary.failed.push({
+          label: label,
+          error: (err && err.message) ? err.message : String(err)
+        });
+      }
+    }
+
+    return summary;
+  }
+
+  /**
+   * Membangun Kartu Visual Edukatif bergaya buku pelajaran (rapi & layak cetak)
+   * apabila ilustrasi AI belum di-render atau pengguna memakai provider teks saja (Groq/Claude).
+   */
   function buildImagePlaceholderAsset(rawSpec) {
     const spec = parseImagePromptSpec(rawSpec);
-    const w = 780;
-    const h = 210;
+    const w = 880;
+    const h = 290;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#f8fafc';
+    // Latar kartu akademik bersih
+    const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+    bgGrad.addColorStop(0, '#f8fafc');
+    bgGrad.addColorStop(1, '#eef2ff');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#94a3b8';
-    ctx.setLineDash([8, 6]);
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(10, 10, w - 20, h - 20);
-    ctx.setLineDash([]);
 
-    ctx.fillStyle = '#1e3a8a';
-    ctx.font = 'bold 20px Inter, Arial, sans-serif';
+    // Garis bingkai rapi & pita aksen kiri
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.fillStyle = '#3730a3';
+    ctx.fillRect(2, 2, 10, h - 4);
+
+    // Panel ikon vektor di sisi kiri
+    const iconBoxX = 36;
+    const iconBoxY = 48;
+    const iconBoxSize = 192;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(iconBoxX, iconBoxY, iconBoxSize, iconBoxSize);
+    ctx.strokeStyle = '#c7d2fe';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(iconBoxX, iconBoxY, iconBoxSize, iconBoxSize);
+
+    // Ikon edukatif geometris rapi (grafik/skema buku pelajaran)
+    const cx = iconBoxX + iconBoxSize / 2;
+    const cy = iconBoxY + iconBoxSize / 2;
+    ctx.strokeStyle = '#4338ca';
+    ctx.fillStyle = '#e0e7ff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 18, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#1e3a8a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 26, cy - 4);
+    ctx.lineTo(cx - 8, cy - 22);
+    ctx.lineTo(cx + 8, cy - 10);
+    ctx.lineTo(cx + 26, cy - 32);
+    ctx.stroke();
+
+    ctx.fillStyle = '#3730a3';
+    ctx.font = 'bold 14px Inter, Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('AREA ILUSTRASI EDUKATIF (BELUM DI-RENDER)', w / 2, 62);
+    ctx.fillText('VISUAL EDUKATIF', cx, iconBoxY + iconBoxSize - 24);
+
+    // Kolom teks kanan (Judul/Caption + Deskripsi adegan terbungkus rapi)
+    const textX = iconBoxX + iconBoxSize + 30;
+    const maxTextW = w - textX - 34;
+
+    ctx.fillStyle = '#4338ca';
+    ctx.font = 'bold 13px Inter, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('ILUSTRASI KONTEKSTUAL PEMBELAJARAN', textX, 68);
+
+    const wrapLines = function (str, maxW, maxLines) {
+      const words = String(str || '').split(/\s+/).filter(Boolean);
+      const out = [];
+      let cur = '';
+      for (let i = 0; i < words.length; i++) {
+        const test = cur ? (cur + ' ' + words[i]) : words[i];
+        if (ctx.measureText(test).width > maxW && cur) {
+          out.push(cur);
+          cur = words[i];
+          if (out.length >= maxLines) break;
+        } else {
+          cur = test;
+        }
+      }
+      if (cur && out.length < maxLines) out.push(cur);
+      return out;
+    };
+
+    const titleTxt = spec.caption || 'Ilustrasi Pendukung Materi';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 21px Inter, Arial, sans-serif';
+    const titleLines = wrapLines(titleTxt, maxTextW, 2);
+    let ty = 100;
+    titleLines.forEach(function (ln) {
+      ctx.fillText(ln, textX, ty);
+      ty += 28;
+    });
+
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(textX, ty - 8);
+    ctx.lineTo(w - 34, ty - 8);
+    ctx.stroke();
 
     ctx.fillStyle = '#334155';
-    ctx.font = '16px Inter, Arial, sans-serif';
-    const previewDesc = (spec.caption || spec.prompt || 'Ilustrasi pendukung pembelajaran').slice(0, 88);
-    ctx.fillText(previewDesc + (previewDesc.length >= 88 ? '...' : ''), w / 2, 108);
-
-    ctx.fillStyle = '#64748b';
-    ctx.font = 'italic 14px Inter, Arial, sans-serif';
-    ctx.fillText('Tip: Klik tombol "Render Ilustrasi AI" di Studio Desain sebelum ekspor untuk menyisipkan gambar penuh.', w / 2, 156);
+    ctx.font = '15px Inter, Arial, sans-serif';
+    const descLines = wrapLines(
+      spec.prompt || 'Amati ilustrasi kontekstual terkait materi pembelajaran di atas.',
+      maxTextW,
+      4
+    );
+    ty += 16;
+    descLines.forEach(function (ln) {
+      ctx.fillText(ln, textX, ty);
+      ty += 22;
+    });
 
     return buildVisualAssetResult(canvas.toDataURL('image/png'), w, h, {
       dpiScale: 2.2,
@@ -1057,32 +1664,32 @@
     });
   }
 
-  // ---------------------- 6. KOTAK KUTIPAN / STIMULUS HOTS / RUMUS PENTING ----------------------
+  // ---------------------- 6. KLASIFIKASI KOTAK KUTIPAN / STIMULUS HOTS / RUMUS PENTING ----------------------
   function classifyBlockquote(rawText) {
     const text = String(rawText || '').trim();
-    const cleanedStart = text.replace(/^\*\*/, '');
+    const head = text.replace(/^\*{1,2}|_{1,2}/g, '').trim();
 
-    if (/^(STIMULUS|WACANA|STUDI\s+KASUS|KASUS|PERHATIKAN)\b/i.test(cleanedStart)) {
+    if (/^(?:STIMULUS(?:\s+HOTS|\s+SOAL)?|WACANA|STUDI\s+KASUS|KASUS)\s*:/i.test(head)) {
       return {
         variant: 'stimulus',
-        label: 'STIMULUS / WACANA',
-        fillHex: 'EEF2FF',
-        fillRgb: [238, 242, 255],
-        accentHex: '3730A3',
-        accentRgb: [55, 48, 163],
-        textRgb: [30, 27, 75],
+        label: 'STIMULUS / KASUS KONTEKSTUAL',
+        fillHex: 'EFF6FF',
+        accentHex: '1D4ED8',
+        fillRgb: [239, 246, 255],
+        accentRgb: [29, 78, 216],
+        textRgb: [15, 23, 42],
         italic: false,
         text: text
       };
     }
 
-    if (/^(RUMUS\s+PENTING|RUMUS|FORMULA|KONSEP\s+KUNCI|INGAT|DEFINISI)\b/i.test(cleanedStart)) {
+    if (/^(?:RUMUS\s+PENTING|KONSEP\s+KUNCI|PRINSIP\s+INTI|DEFINISI|INGAT)\s*:/i.test(head)) {
       return {
         variant: 'formula-box',
         label: 'RUMUS & KONSEP KUNCI',
-        fillHex: 'ECFDF5',
-        fillRgb: [236, 253, 245],
+        fillHex: 'F0FDFA',
         accentHex: '0F766E',
+        fillRgb: [240, 253, 250],
         accentRgb: [15, 118, 110],
         textRgb: [19, 78, 74],
         italic: false,
@@ -1090,16 +1697,30 @@
       };
     }
 
-    if (/^(KUTIPAN|QUOTE|QUOTATION|TOKOH)\b/i.test(cleanedStart) || /^[""“]/.test(text)) {
+    if (/^(?:KUTIPAN|QUOTE|TOKOH|INSPIRASI)\s*:/i.test(head)) {
       return {
         variant: 'quote',
-        label: 'KUTIPAN',
+        label: 'KUTIPAN INSPIRATIF',
         fillHex: 'FFFBEB',
-        fillRgb: [255, 251, 235],
         accentHex: 'B45309',
+        fillRgb: [255, 251, 235],
         accentRgb: [180, 83, 9],
         textRgb: [69, 26, 3],
         italic: true,
+        text: text
+      };
+    }
+
+    if (/^(?:TAHUKAH\s+KAMU|CATATAN|INFO|TIPS|REFLEKSI)\s*:/i.test(head)) {
+      return {
+        variant: 'info',
+        label: 'CATATAN PENTING',
+        fillHex: 'EEF2FF',
+        accentHex: '4338CA',
+        fillRgb: [238, 242, 255],
+        accentRgb: [67, 56, 202],
+        textRgb: [30, 27, 75],
+        italic: false,
         text: text
       };
     }
@@ -1108,8 +1729,8 @@
       variant: 'default',
       label: '',
       fillHex: 'F8FAFC',
-      fillRgb: [248, 250, 252],
       accentHex: '1E3A8A',
+      fillRgb: [248, 250, 252],
       accentRgb: [30, 58, 138],
       textRgb: [30, 41, 59],
       italic: false,
@@ -1117,29 +1738,51 @@
     };
   }
 
-  // ---------------------- 7. INSPEKTOR & PRE-RENDER TERPADU UNTUK EKSPOR ----------------------
+  // ---------------------- 7. INSPEKTOR & PRE-RENDER TERPADU ----------------------
   function inspectVisualElementsInMarkdown(rawMd) {
     const text = String(rawMd || '');
-    const chartRe = new RegExp(FENCE + 'chart-json\\b[\\s\\S]*?' + FENCE, 'gi');
-    const svgRe = new RegExp(FENCE + 'svg-diagram\\b[\\s\\S]*?' + FENCE, 'gi');
-    const imgRe = new RegExp(FENCE + 'image-prompt\\b\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi');
     const blockMathRe = /\$\$[\s\S]+?\$\$/g;
     const inlineMathRe = /(^|[^\\$])\$(?!\s)([^$\n]{1,140}?)(?<!\s)\$(?!\$)/g;
 
+    let charts = 0;
+    let svgDiagrams = 0;
     const imageSpecs = [];
-    let m;
-    while ((m = imgRe.exec(text)) !== null) {
-      const spec = parseImagePromptSpec(m[1]);
-      imageSpecs.push({
-        raw: m[1],
-        spec: spec,
-        cached: Boolean(getCachedIllustration(spec))
+
+    if (AG.exporterCore && typeof AG.exporterCore.parseMarkdownToBlocks === 'function') {
+      const blocks = AG.exporterCore.parseMarkdownToBlocks(text);
+      blocks.forEach(function (b) {
+        if (!b || !b.type) return;
+        if (b.type === 'chart') charts++;
+        else if (b.type === 'svg-diagram') svgDiagrams++;
+        else if (b.type === 'image-prompt' && b.promptText) {
+          const spec = parseImagePromptSpec(b.promptText);
+          imageSpecs.push({
+            raw: b.promptText,
+            spec: spec,
+            cached: Boolean(getCachedIllustration(spec))
+          });
+        }
       });
+    } else {
+      const chartRe = new RegExp(FENCE + 'chart-json\\b[\\s\\S]*?' + FENCE, 'gi');
+      const svgRe = new RegExp(FENCE + 'svg-diagram\\b[\\s\\S]*?' + FENCE, 'gi');
+      const imgRe = new RegExp(FENCE + 'image-prompt\\b\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi');
+      charts = (text.match(chartRe) || []).length;
+      svgDiagrams = (text.match(svgRe) || []).length;
+      let m;
+      while ((m = imgRe.exec(text)) !== null) {
+        const spec = parseImagePromptSpec(m[1]);
+        imageSpecs.push({
+          raw: m[1],
+          spec: spec,
+          cached: Boolean(getCachedIllustration(spec))
+        });
+      }
     }
 
     return {
-      charts: (text.match(chartRe) || []).length,
-      svgDiagrams: (text.match(svgRe) || []).length,
+      charts: charts,
+      svgDiagrams: svgDiagrams,
       blockFormulas: (text.match(blockMathRe) || []).length,
       inlineFormulas: (text.match(inlineMathRe) || []).length,
       imagePrompts: imageSpecs.length,
@@ -1149,19 +1792,24 @@
   }
 
   /**
-   * Merender seluruh blok visual secara asinkron dengan jeda event-loop berkala
-   * agar ekspor dokumen panjang (Modul Ajar 1 Tahun, LKPD, ASAS) tetap responsif.
+   * Merender seluruh blok visual (LaTeX, Chart.js, SVG, Ilustrasi AI) secara asinkron
+   * dengan jeda event-loop berkala agar Live Preview maupun ekspor DOCX/PDF tetap halus.
    */
   async function preRenderBlocksForExport(blocks, opts) {
     const o = opts || {};
     const list = Array.isArray(blocks) ? blocks : [];
     let renderedCount = 0;
+    let autoGeneratedCount = 0;
+    const maxAutoImages = Number(o.maxAutoGenerateImages) || 4;
 
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       if (!b || !b.type) continue;
 
-      const isVisual = b.type === 'math-block' || b.type === 'chart' || b.type === 'svg-diagram' || b.type === 'image-prompt';
+      const isVisual = b.type === 'math-block' ||
+        b.type === 'chart' ||
+        b.type === 'svg-diagram' ||
+        b.type === 'image-prompt';
       if (!isVisual) continue;
 
       try {
@@ -1179,8 +1827,14 @@
           const cached = getCachedIllustration(b.promptText);
           if (cached) {
             b.renderedAsset = cached;
-          } else if (o.autoGenerateMissingImages) {
-            b.renderedAsset = await generateAiIllustration(b.promptText);
+          } else if (o.autoGenerateMissingImages && autoGeneratedCount < maxAutoImages) {
+            try {
+              b.renderedAsset = await generateAiIllustration(b.promptText);
+              autoGeneratedCount++;
+            } catch (imgErr) {
+              console.warn('[VisualEngine] Auto-generate ilustrasi gagal, memakai Kartu Visual Edukatif:', imgErr);
+              b.renderedAsset = buildImagePlaceholderAsset(b.promptText);
+            }
           } else {
             b.renderedAsset = buildImagePlaceholderAsset(b.promptText);
           }
@@ -1199,44 +1853,14 @@
     return list;
   }
 
-  async function renderAllPendingAiImagesInMarkdown(rawMd, onProgress) {
-    const info = inspectVisualElementsInMarkdown(rawMd);
-    const results = { total: info.images.length, generated: 0, fromCache: 0, failed: [] };
-    if (!info.images.length) return results;
-
-    for (let i = 0; i < info.images.length; i++) {
-      const item = info.images[i];
-      if (typeof onProgress === 'function') {
-        onProgress(i + 1, info.images.length, item.spec.caption || item.spec.prompt.slice(0, 50));
-      }
-      if (item.cached) {
-        results.fromCache++;
-        continue;
-      }
-      try {
-        await generateAiIllustration(item.spec);
-        results.generated++;
-      } catch (err) {
-        results.failed.push({
-          caption: item.spec.caption || ('Gambar #' + (i + 1)),
-          error: (err && err.message) ? err.message : String(err)
-        });
-      }
-    }
-    return results;
-  }
-
-  function clearVisualCache(includeAiImages) {
+  function clearVisualCache() {
     memoryAssetCache.clear();
-    if (includeAiImages) {
-      try { localStorage.removeItem(AI_IMG_CACHE_KEY); } catch (_) {}
-    }
+    persistentImgCache = {};
+    try { localStorage.removeItem(IMG_CACHE_STORAGE_KEY); } catch (_) {}
   }
 
   // ---------------------- 8. EKSPOR NAMESPACE ----------------------
   AG.visualEngine = {
-    ensureMathJaxLoaded: ensureMathJaxLoaded,
-    ensureChartJsLoaded: ensureChartJsLoaded,
     latexToReadableUnicode: latexToReadableUnicode,
     renderLatexToPng: renderLatexToPng,
     parseChartJsonSpec: parseChartJsonSpec,
@@ -1246,11 +1870,11 @@
     parseImagePromptSpec: parseImagePromptSpec,
     getCachedIllustration: getCachedIllustration,
     generateAiIllustration: generateAiIllustration,
+    renderAllPendingAiImagesInMarkdown: renderAllPendingAiImagesInMarkdown,
     buildImagePlaceholderAsset: buildImagePlaceholderAsset,
     classifyBlockquote: classifyBlockquote,
     inspectVisualElementsInMarkdown: inspectVisualElementsInMarkdown,
     preRenderBlocksForExport: preRenderBlocksForExport,
-    renderAllPendingAiImagesInMarkdown: renderAllPendingAiImagesInMarkdown,
     clearVisualCache: clearVisualCache
   };
 })(window);

@@ -4,9 +4,12 @@
    Tanggung jawab:
    - Palet warna seragam PROMES & identitas dokumen (dipakai DOCX 06b & PDF 06c)
    - Pembersih & parser Markdown -> blok terstruktur (heading, tabel, list,
-     kutipan/stimulus, formula LaTeX $$...$$ & $...$, chart-json, svg-diagram,
-     dan image-prompt untuk Paket 2 visual edukatif)
-   - Deteksi otomatis ukuran kertas (A4 / F4) & orientasi (Portrait / Landscape)
+     kutipan/stimulus, formula LaTeX $$...$$ / \[...\] / $...$, chart-json,
+     svg-diagram / <svg> mentah, dan image-prompt untuk Paket 2 visual edukatif)
+   - Deteksi toleran blok visual bila AI meleset menuliskan label pagar
+     (mis. ```json untuk grafik/ilustrasi atau ```xml / ```html untuk <svg>)
+   - Deteksi otomatis ukuran kertas (A4 / F4), font, kepadatan & orientasi
+     (Auto-Landscape untuk PROMES dan tabel lebar >= 6 kolom)
    - Kalkulator matriks PROMES deterministik (30 slot minggu + jadwal pertemuan)
      yang 100% akurat & sinkron dengan minggu Efektif (EF) kalender sekolah
    - Mendaftarkan AG.exporterCore serta fungsi deteksi/PROMES ke AG.exporter
@@ -48,6 +51,7 @@
    */
   function getSafeCalendar() {
     const fallback = (CONST.createDefaultCalendar && CONST.createDefaultCalendar()) || {
+      academicYear: '2026/2027',
       jpPerWeek: 4,
       meetPerWeek: 2,
       jpMinutes: 40,
@@ -56,6 +60,7 @@
     };
     const dbCal = (state.DB && state.DB.calendar) || {};
     return {
+      academicYear: dbCal.academicYear || fallback.academicYear || '2026/2027',
       jpPerWeek: Math.max(1, Number(dbCal.jpPerWeek) || fallback.jpPerWeek),
       meetPerWeek: Math.max(1, Number(dbCal.meetPerWeek) || fallback.meetPerWeek),
       jpMinutes: Math.max(25, Number(dbCal.jpMinutes) || fallback.jpMinutes),
@@ -94,6 +99,7 @@
       };
     }
     return {
+      academicYear: cal.academicYear,
       s1: tally(cal.sem1),
       s2: tally(cal.sem2),
       jpPerWeek: cal.jpPerWeek,
@@ -113,6 +119,7 @@
       : {};
     const user = state.currentUser || {};
     const school = (state.DB && state.DB.school) || {};
+    const activeCalYear = (state.DB && state.DB.calendar && state.DB.calendar.academicYear) || '';
     const slugFn = U.slugifyFile || function (v, fb) {
       return String(v || fb || 'Dokumen').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Dokumen';
     };
@@ -129,12 +136,12 @@
       teacherName: user.name || '-',
       teacherNip: user.nip || '-',
       schoolName: school.name || 'Sekolah',
-      year: school.year || '2026/2027'
+      year: activeCalYear || school.year || '2026/2027'
     }, customMeta || {});
 
     const prefix = meta.step ? (String(meta.step).padStart(2, '0') + '_') : '';
     meta.baseFileName = prefix +
-      slugFn(meta.stageLabel, stageId.toUpperCase()) + '_' +
+      slugFn(meta.stageLabel, String(stageId || 'DOK').toUpperCase()) + '_' +
       slugFn(meta.mapel, 'Mapel') + '_' +
       slugFn(meta.kelas, 'Kls') + '_TA' +
       slugFn(meta.year, '2026_2027');
@@ -165,7 +172,7 @@
     if (/^\d[\d.,\s]*$/.test(inner)) return false;
     // Mengandung perintah LaTeX atau operator/notasi matematika & fisika
     if (/[\\^_=<>+*/×÷≤≥≠±√πθΔ{}|]/.test(inner)) return true;
-    // Pengurangan atau variabel/fungsi singkat seperti x, v0, f(x), a - b, CO2
+    // Variabel atau fungsi singkat seperti x, v0, f(x), a - b, CO2
     if (/^[A-Za-z0-9().,'\-\s]{1,28}$/.test(inner)) {
       const words = inner.split(/\s+/).filter(Boolean);
       if (words.length <= 3 && /[A-Za-z]/.test(inner)) return true;
@@ -315,7 +322,7 @@
 
   /**
    * Memecah teks paragraf/sel menjadi segmen gaya (tebal, miring, kode, rumus inline LaTeX)
-   * untuk dirender presisi di Word (.docx) maupun PDF.
+   * untuk dirender presisi di Live Visual Preview, Word (.docx), maupun PDF.
    */
   function parseInlineRuns(text) {
     const cleaned = String(text || '')
@@ -381,7 +388,28 @@
   }
 
   /**
-      // Blok kode berpagar (termasuk chart-json, svg-diagram, image-prompt, math/latex, & fallback json/xml/html)
+   * Mengonversi Markdown hasil AI menjadi daftar blok terstruktur (heading, paragraf,
+   * tabel GFM, daftar, kutipan/stimulus, formula LaTeX, grafik Chart.js, diagram SVG,
+   * dan prompt ilustrasi AI) lengkap dengan pengaman anti-infinite-loop.
+   */
+  function parseMarkdownToBlocks(rawMd) {
+    const md = cleanAiMarkdownOutput(rawMd);
+    if (!md) return [];
+
+    const lines = md.split(/\r?\n/);
+    const blocks = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const startI = i;
+      const line = lines[i].trim();
+
+      if (!line) {
+        i++;
+        continue;
+      }
+
+      // 1. Blok kode berpagar (termasuk chart-json, svg-diagram, image-prompt, math/latex, & fallback json/xml/html)
       if (line.startsWith(FENCE)) {
         const lang = line.slice(3).trim();
         const langLower = lang.toLowerCase();
@@ -425,7 +453,7 @@
         continue;
       }
 
-      // Tangkap tag <svg>...</svg> mentah di luar pagar backtick (opsional diawali <!-- caption: ... -->)
+      // 2. Tangkap tag <svg>...</svg> mentah di luar pagar backtick (opsional diawali <!-- caption: ... -->)
       if (
         /^<svg[\s>]/i.test(line) ||
         (/^<!--\s*(?:caption|judul)\s*:/i.test(line) && i + 1 < lines.length && /^<svg[\s>]/i.test(lines[i + 1].trim()))
@@ -447,7 +475,7 @@
         continue;
       }
 
-      // Blok Formula Matematika & Fisika Display: $$...$$ (1 baris atau multi-baris)
+      // 3. Blok Formula Matematika & Fisika Display: $$...$$ (1 baris atau multi-baris)
       if (line.startsWith('$$')) {
         if (line.length > 4 && line.endsWith('$$')) {
           const singleTex = line.slice(2, -2).trim();
@@ -479,7 +507,7 @@
         continue;
       }
 
-      // Blok Formula Display alternatif LaTeX: \[ ... \]
+      // 4. Blok Formula Display alternatif LaTeX: \[ ... \]
       if (line.startsWith('\\[')) {
         if (line.length > 4 && line.endsWith('\\]')) {
           const singleBracketTex = line.slice(2, -2).trim();
@@ -511,14 +539,14 @@
         continue;
       }
 
-      // Garis pemisah horizontal
+      // 5. Garis pemisah horizontal
       if (/^([-*_]){3,}$/.test(line)) {
         blocks.push({ type: 'hr' });
         i++;
         continue;
       }
 
-      // Heading H1–H6 (sering muncul di Modul Ajar / LKPD / Quiz / ASAS)
+      // 6. Heading H1–H6 (sering muncul di Modul Ajar / LKPD / Quiz / ASAS)
       const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
       if (hMatch) {
         blocks.push({ type: 'heading', level: Math.min(4, hMatch[1].length), text: hMatch[2].trim() });
@@ -532,7 +560,7 @@
         continue;
       }
 
-      // Tabel Markdown GFM
+      // 7. Tabel Markdown GFM
       if (line.includes('|') && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1])) {
         const headers = splitTableCells(line);
         i += 2;
@@ -547,7 +575,7 @@
         continue;
       }
 
-      // Kutipan / Blockquote (termasuk klasifikasi STIMULUS, RUMUS PENTING, KUTIPAN)
+      // 8. Kutipan / Blockquote (termasuk klasifikasi STIMULUS, RUMUS PENTING, KUTIPAN)
       if (line.startsWith('>')) {
         const qLines = [];
         while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -562,7 +590,7 @@
         continue;
       }
 
-      // Daftar tidak berurut (bullet)
+      // 9. Daftar tidak berurut (bullet)
       if (/^[-*+]\s+/.test(line)) {
         const items = [];
         while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
@@ -573,7 +601,7 @@
         continue;
       }
 
-      // Daftar berurut (nomor)
+      // 10. Daftar berurut (nomor)
       if (/^\d+[.)]\s+/.test(line)) {
         const items = [];
         while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
@@ -584,7 +612,7 @@
         continue;
       }
 
-      // Paragraf teks biasa (hanya berhenti pada heading valid #{1,6} + spasi, bukan #1/#tag)
+      // 11. Paragraf teks biasa (hanya berhenti pada heading valid #{1,6} + spasi, bukan #1/#tag)
       const pLines = [];
       while (
         i < lines.length &&
@@ -759,7 +787,7 @@
   }
 
   /**
-   * Mengekstrak blok JSON `promes-json` (atau `json` berisi sem1/sem2) dari output Gemini.
+   * Mengekstrak blok JSON `promes-json` (atau `json` berisi sem1/sem2) dari output AI.
    */
   function extractPromesJsonFromText(md) {
     const text = String(md || '');

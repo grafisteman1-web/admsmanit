@@ -16,7 +16,7 @@
    - Pengelolaan Tab 2 (Arsip Dokumen) & ekspor arsip satuan maupun paket .ZIP
    ============================================================================ */
 (function (window) {
-  'use strict';
+  'uusese strict';
 
   const AG = (window.AG = window.AG || {});
   const CONST = AG.CONST;
@@ -42,6 +42,72 @@
     { label: 'Gelombang 5/6: Modul Ajar', stages: ['modul'], critical: false },
     { label: 'Gelombang 6/6: LKPD, Quiz & ASAS', stages: ['lkpd', 'quiz', 'asas'], critical: false }
   ];
+
+  // Peta sintaks operasional wajib per Model Pembelajaran (dikunci ke prompt Modul Ajar)
+  const LEARNING_MODEL_SYNTAX = {
+    'Deep Learning (PBL)': {
+      reference: 'Problem Based Learning (Arends) terintegrasi Deep Learning',
+      phases: [
+        'Sintaks 1: Orientasi peserta didik pada masalah autentik [Memahami — Mindful & Meaningful]',
+        'Sintaks 2: Mengorganisasikan peserta didik untuk belajar & berbagi peran [Memahami — Joyful]',
+        'Sintaks 3: Membimbing penyelidikan individu maupun kelompok (diferensiasi 3 level) [Mengaplikasi — Meaningful]',
+        'Sintaks 4: Mengembangkan dan menyajikan hasil karya/solusi [Mengaplikasi — Joyful]',
+        'Sintaks 5: Menganalisis dan mengevaluasi proses pemecahan masalah [Merefleksi — Mindful]'
+      ]
+    },
+    'Project Based Learning (PjBL)': {
+      reference: 'Project Based Learning (Lucas Foundation) terintegrasi Deep Learning',
+      phases: [
+        'Sintaks 1: Penentuan pertanyaan mendasar (Driving Question) [Memahami — Mindful]',
+        'Sintaks 2: Mendesain perencanaan proyek & kriteria produk [Memahami — Meaningful]',
+        'Sintaks 3: Menyusun jadwal pelaksanaan proyek & pembagian peran [Mengaplikasi — Mindful]',
+        'Sintaks 4: Memonitor keaktifan peserta didik & perkembangan proyek (scaffolding) [Mengaplikasi — Meaningful]',
+        'Sintaks 5: Menguji hasil & presentasi/pameran produk [Mengaplikasi — Joyful]',
+        'Sintaks 6: Evaluasi pengalaman belajar & refleksi proyek [Merefleksi — Mindful]'
+      ]
+    },
+    'Discovery Learning': {
+      reference: 'Discovery Learning (Syah / Kemendikdasmen) terintegrasi Deep Learning',
+      phases: [
+        'Sintaks 1: Pemberian rangsangan (Stimulation) [Memahami — Mindful & Joyful]',
+        'Sintaks 2: Pernyataan / identifikasi masalah (Problem Statement) [Memahami — Meaningful]',
+        'Sintaks 3: Pengumpulan data (Data Collection) [Mengaplikasi — Meaningful]',
+        'Sintaks 4: Pengolahan data (Data Processing) [Mengaplikasi — Mindful]',
+        'Sintaks 5: Pembuktian (Verification) [Mengaplikasi — Meaningful]',
+        'Sintaks 6: Menarik simpulan / generalisasi (Generalization) [Merefleksi — Mindful]'
+      ]
+    },
+    'Inquiry Learning': {
+      reference: 'Inquiry Learning (Terbimbing / Ilmiah) terintegrasi Deep Learning',
+      phases: [
+        'Sintaks 1: Orientasi fenomena & perumusan masalah [Memahami — Mindful]',
+        'Sintaks 2: Merumuskan hipotesis sementara [Memahami — Meaningful]',
+        'Sintaks 3: Merancang & melakukan eksperimen/pengumpulan bukti [Mengaplikasi — Joyful]',
+        'Sintaks 4: Menguji hipotesis & menganalisis temuan [Mengaplikasi — Meaningful]',
+        'Sintaks 5: Merumuskan kesimpulan & refleksi ilmiah [Merefleksi — Mindful]'
+      ]
+    },
+    'Diferensiasi Berbasis Kesiapan': {
+      reference: 'Pembelajaran Berdiferensiasi (TaRL / Kesiapan Murid) terintegrasi Deep Learning',
+      phases: [
+        'Sintaks 1: Pemantik kontekstual & pemetaan cepat kesiapan belajar [Memahami — Mindful & Joyful]',
+        'Sintaks 2: Eksplorasi konsep inti bersama (Mini-Lesson interaktif) [Memahami — Meaningful]',
+        'Sintaks 3: Aktivitas berjenjang (Tiered Tasks: Perlu Bimbingan / Cakap / Mahir) [Mengaplikasi — Meaningful]',
+        'Sintaks 4: Berbagi temuan lintas kelompok (Gallery Walk / Presentasi) [Mengaplikasi — Joyful]',
+        'Sintaks 5: Konsolidasi konsep, asesmen formatif & refleksi diri [Merefleksi — Mindful]'
+      ]
+    }
+  };
+
+  function getLearningModelSyntaxSpec(modelName) {
+    const key = String(modelName || '').trim();
+    if (LEARNING_MODEL_SYNTAX[key]) return LEARNING_MODEL_SYNTAX[key];
+    if (/pjbl|project/i.test(key)) return LEARNING_MODEL_SYNTAX['Project Based Learning (PjBL)'];
+    if (/discovery/i.test(key)) return LEARNING_MODEL_SYNTAX['Discovery Learning'];
+    if (/inquiry/i.test(key)) return LEARNING_MODEL_SYNTAX['Inquiry Learning'];
+    if (/diferensiasi|tarl/i.test(key)) return LEARNING_MODEL_SYNTAX['Diferensiasi Berbasis Kesiapan'];
+    return LEARNING_MODEL_SYNTAX['Deep Learning (PBL)'];
+  }
 
   // ---------------------- 1. KONTEKS & PREFERENSI DESAIN ----------------------
   function getActiveContext() {
@@ -416,11 +482,22 @@
               '<strong>Terdeteksi dari ' + U.escapeHtml(syl.sourceLabel) + ':</strong> ' +
               '<span class="font-mono font-bold">' + syl.sem1.length + ' unit Sem 1</span> + ' +
               '<span class="font-mono font-bold">' + syl.sem2.length + ' unit Sem 2</span> ' +
-              '(total ' + syl.all.length + ' Modul Ajar otomatis dipecah batch ringan).' +
+              '(total ' + syl.all.length + ' Modul Ajar — disusun <strong>1 modul utuh per panggilan AI</strong> agar lengkap A–H, bersintaks &amp; anti-terpotong).' +
             '</div>'
           : '<div class="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900">' +
               '<strong>Info:</strong> Silabus (Tahap 5) belum dibuat. Jalankan Tahap 5 terlebih dahulu agar Modul Ajar 1 Tahun persis mengikuti seluruh TP Silabus (atau tetap bisa generate langsung).' +
             '</div>';
+
+        const modelOptionsModul = [
+          'Deep Learning (PBL)',
+          'Project Based Learning (PjBL)',
+          'Discovery Learning',
+          'Inquiry Learning',
+          'Diferensiasi Berbasis Kesiapan'
+        ];
+        const selectedModelModul = modelOptionsModul.includes(prefs.learningModel)
+          ? prefs.learningModel
+          : (/inquiry/i.test(prefs.learningModel || '') ? 'Discovery Learning' : 'Deep Learning (PBL)');
 
         dyn.innerHTML =
           sylBadge +
@@ -434,8 +511,8 @@
               '</select></div>' +
             '<div><label class="block text-[11px] font-semibold text-slate-700 mb-1">Kedalaman Uraian</label>' +
               '<select id="dyn-modul-depth" onchange="updateDesignPref(\'modulDepth\', this.value)" class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
-                '<option value="lengkap" ' + (prefs.modulDepth !== 'ringkas' ? 'selected' : '') + '>Lengkap (A–G + Rubrik 4 Skala)</option>' +
-                '<option value="ringkas" ' + (prefs.modulDepth === 'ringkas' ? 'selected' : '') + '>Padat &amp; Cepat (A–F Siap Pakai)</option>' +
+                '<option value="lengkap" ' + (prefs.modulDepth !== 'ringkas' ? 'selected' : '') + '>Lengkap Profesional (A–H + Sintaks + Rubrik)</option>' +
+                '<option value="ringkas" ' + (prefs.modulDepth === 'ringkas' ? 'selected' : '') + '>Padat &amp; Cepat (A–H Ringkas Bersintaks)</option>' +
               '</select></div>' +
           '</div>' +
           (isSingle
@@ -445,10 +522,10 @@
                 '<input id="dyn-meets" type="number" min="1" max="10" value="' + (prefs.meets || 2) + '" onchange="updateDesignPref(\'meets\', Number(this.value)||2)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 font-mono" /></div>')
             : '') +
           '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
-            '<div><label class="block text-[11px] font-semibold text-slate-700 mb-1">Model Belajar</label>' +
+            '<div><label class="block text-[11px] font-semibold text-slate-700 mb-1">Model &amp; Sintaks Belajar</label>' +
               '<select id="dyn-model" onchange="updateDesignPref(\'learningModel\', this.value)" class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
-                ['Deep Learning (PBL)', 'Project Based Learning (PjBL)', 'Discovery / Inquiry Learning', 'Diferensiasi Berbasis Kesiapan'].map(function (m) {
-                  return '<option value="' + U.escapeHtml(m) + '" ' + (prefs.learningModel === m ? 'selected' : '') + '>' + U.escapeHtml(m) + '</option>';
+                modelOptionsModul.map(function (m) {
+                  return '<option value="' + U.escapeHtml(m) + '" ' + (selectedModelModul === m ? 'selected' : '') + '>' + U.escapeHtml(m) + '</option>';
                 }).join('') +
               '</select></div>' +
             '<div><label class="block text-[11px] font-semibold text-slate-700 mb-1">Strategi Diferensiasi</label>' +
@@ -459,7 +536,7 @@
               '</select></div>' +
           '</div>' +
           '<div class="flex flex-wrap gap-3 pt-0.5 text-[11px] text-slate-700">' +
-            '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="dyn-rubric" type="checkbox" ' + (prefs.includeRubric !== false ? 'checked' : '') + ' onchange="updateDesignPref(\'includeRubric\', this.checked)" class="rounded border-slate-300 text-indigo-600" /><span>Rubrik 4 Skala</span></label>' +
+            '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="dyn-rubric" type="checkbox" ' + (prefs.includeRubric !== false ? 'checked' : '') + ' onchange="updateDesignPref(\'includeRubric\', this.checked)" class="rounded border-slate-300 text-indigo-600" /><span>Rubrik KKTP 4 Skala</span></label>' +
             '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="dyn-ice" type="checkbox" ' + (prefs.includeIceBreaking !== false ? 'checked' : '') + ' onchange="updateDesignPref(\'includeIceBreaking\', this.checked)" class="rounded border-slate-300 text-indigo-600" /><span>Pemantik / Ice Breaking</span></label>' +
           '</div>' +
           renderVisualEnhancementControlsHtml(prefs);
@@ -706,9 +783,10 @@
       checks.push({ label: 'Blok matriks PROMES deterministik (promes-json)', ok: hasJson || hasTable });
       checks.push({ label: 'Mencakup Semester 1 & Semester 2', ok: /sem1|semester\s*1/i.test(text) && /sem2|semester\s*2/i.test(text) });
     } else if (stageId === 'modul') {
-      checks.push({ label: 'Memuat komponen Langkah Pembelajaran / Inti', ok: /langkah|kegiatan\s*inti|memahami/i.test(text) });
-      checks.push({ label: 'Memuat Asesmen / Rubrik Penilaian', ok: /asesmen|rubrik|penilaian/i.test(text) });
-      checks.push({ label: 'Memuat Diferensiasi / Kesiapan Murid', ok: /diferensiasi|kesiapan/i.test(text) });
+      checks.push({ label: 'Memuat Tabel Skenario Sintaks Model Pembelajaran & Deep Learning', ok: /sintaks\s*1|fase\s*sintaks/i.test(text) && /memahami/i.test(text) && /mengaplikasi/i.test(text) && /merefleksi/i.test(text) });
+      checks.push({ label: 'Memuat Pemetaan Diferensiasi 3 Kelompok Kesiapan Murid', ok: /diferensiasi/i.test(text) && /perlu\s*bimbingan|cakap|mahir/i.test(text) });
+      checks.push({ label: 'Memuat Asesmen Autentik, Soal Sumatif & Rubrik KKTP 4 Skala', ok: /asesmen/i.test(text) && /rubrik|kktp/i.test(text) && hasTable });
+      checks.push({ label: 'Memuat Pengayaan/Remedial, Refleksi & Lampiran (Glosarium/Pustaka)', ok: /remedial/i.test(text) && /refleksi/i.test(text) && /glosarium|daftar\s*pustaka/i.test(text) });
     } else if (stageId === 'lkpd') {
       checks.push({ label: 'Memuat Identitas Siswa & Petunjuk Kerja', ok: /identitas|nama|kelompok|petunjuk/i.test(text) });
       checks.push({ label: 'Memuat Aktivitas & Refleksi / Rubrik', ok: /aktivitas|refleksi|rubrik/i.test(text) });
@@ -1236,34 +1314,73 @@
       lines.push(
         '- **FORMULA MATEMATIKA & FISIKA (LaTeX):** ' +
         (isStem
-          ? 'WAJIB tuliskan seluruh rumus, persamaan, pecahan, akar, vektor, atau satuan menggunakan LaTeX valid: `$...$` untuk rumus sebaris (mis. `$F = m \\cdot a$`, `$E_k = \\frac{1}{2} m v^2$`) dan blok tersendiri `$$...$$` untuk persamaan utama agar dirender 300 DPI di DOCX & PDF.'
-          : 'Apabila materi memuat perhitungan, rumus, atau notasi ilmiah, tuliskan menggunakan sintaks LaTeX `$...$` (sebaris) atau blok `$$...$$` agar dirender rapi 300 DPI.')
+          ? 'WAJIB tuliskan seluruh rumus, persamaan, pecahan, akar, vektor, atau satuan menggunakan LaTeX valid: `$...$` untuk rumus sebaris (mis. `$F = m \\cdot a$`, `$E_k = \\frac{1}{2} m v^2$`) dan blok tersendiri `$$...$$` pada baris baru tanpa indentasi agar dirender tajam 300 DPI di DOCX & PDF.'
+          : 'Apabila materi memuat perhitungan, rumus, atau notasi ilmiah, tuliskan menggunakan sintaks LaTeX `$...$` (sebaris) atau blok `$$...$$` pada baris tersendiri.')
       );
     }
 
     if (prefs.enableChartsSvg !== false) {
       lines.push(
-        '- **GRAFIK AKURAT (`' + FENCE + 'chart-json`):** Sertakan minimal 1 grafik yang relevan dengan materi/stimulus soal menggunakan blok berpagar persis `' + FENCE + 'chart-json` berisi JSON valid: `{"type":"line|bar|pie|scatter","title":"...","caption":"...","xLabel":"...","yLabel":"...","labels":[...],"datasets":[{"label":"...","data":[...]}]}`.'
+        '- **GRAFIK DATA (`' + FENCE + 'chart-json`) — WAJIB 100% VALID:** Sertakan minimal 1 grafik relevan memakai pagar pembuka PERSIS `' + FENCE + 'chart-json` (JANGAN memakai `' + FENCE + 'json`) yang berdiri sendiri di kolom 0 (JANGAN diindentasi di dalam nomor daftar). Isi WAJIB JSON murni berkutip ganda (`"`), tanpa komentar `//`, tanpa koma menggantung (*trailing comma*), dan semua nilai `data` berupa angka murni: `{"type":"line|bar|pie|scatter","title":"...","caption":"...","xLabel":"...","yLabel":"...","labels":["..."],"datasets":[{"label":"...","data":[1,2,3]}]}`.'
       );
       lines.push(
-        '- **DIAGRAM VEKTOR (`' + FENCE + 'svg-diagram`):** Bila materi membutuhkan bangun geometri, diagram gaya fisika, rangkaian, atau skema konsep, sertakan blok `' + FENCE + 'svg-diagram` diawali `<!-- caption: Judul Diagram -->` lalu tag `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220" width="420" height="220">...</svg>` yang rapi, kontras cetak, tanpa `<script>` dan tanpa URL gambar eksternal.'
+        '- **DIAGRAM VEKTOR (`' + FENCE + 'svg-diagram`) — WAJIB XML VALID:** Sertakan minimal 1 diagram skematis/alur konsep/bangun geometri memakai pagar pembuka PERSIS `' + FENCE + 'svg-diagram` di kolom 0 (JANGAN memakai `' + FENCE + 'xml` atau `' + FENCE + 'html`), diawali `<!-- caption: Judul Diagram -->`, diikuti `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 240" width="460" height="240">...</svg>`. ATURAN XML KETAT: DILARANG menulis karakter `&` mentah di dalam teks SVG (tulis kata `dan` atau `&amp;`), DILARANG memakai `<script>` atau URL eksternal, gunakan latar `#ffffff`, garis kontras `#1e293b`, dan huruf jelas minimal `font-size="12"`.'
       );
     }
 
     if (prefs.enableQuotations !== false) {
       lines.push(
-        '- **KOTAK STIMULUS, RUMUS & KUTIPAN (QUOTATIONS):** Gunakan blockquote berlabel agar otomatis tampil dalam kotak berwarna resmi di DOCX & PDF: `> **STIMULUS:** ...` untuk wacana kasus/soal HOTS, `> **RUMUS PENTING:** ...` untuk kotak konsep kunci, dan `> **KUTIPAN:** "..." — Tokoh` untuk kutipan inspiratif.'
+        '- **KOTAK STIMULUS, RUMUS & KUTIPAN (QUOTATIONS):** Gunakan blockquote berlabel di kolom 0 agar otomatis tampil dalam kotak berwarna resmi di DOCX & PDF: `> **STIMULUS:** ...` untuk wacana kasus/soal HOTS, `> **RUMUS PENTING:** ...` untuk kotak konsep kunci, dan `> **KUTIPAN:** "..." — Tokoh` untuk kutipan inspiratif.'
       );
     }
 
     if (prefs.enableAiImagePrompts !== false) {
       lines.push(
-        '- **ILUSTRASI EDUKATIF AI (`' + FENCE + 'image-prompt`):** Sisipkan 1 blok `' + FENCE + 'image-prompt` berformat JSON (`{"prompt":"deskripsi ilustrasi edukatif rinci","caption":"Keterangan gambar","style":"ilustrasi buku pelajaran modern bersih","aspect":"16:9"}`) pada bagian pemantik atau stimulus soal yang terbantu ilustrasi visual.'
+        '- **ILUSTRASI EDUKATIF AI (`' + FENCE + 'image-prompt`):** Sisipkan 1 blok `' + FENCE + 'image-prompt` di kolom 0 berisi JSON murni berkutip ganda (`{"prompt":"deskripsi adegan ilustrasi edukatif spesifik dan rinci tanpa teks menumpuk","caption":"Keterangan gambar edukatif","style":"ilustrasi buku pelajaran modern bersih, warna harmonis, latar terang","aspect":"16:9"}`) pada bagian pemantik atau bahan bacaan.'
       );
     }
 
     if (!lines.length) return '';
-    return '\nPENGAYAAN VISUAL, GRAFIK, KUTIPAN & FORMULA (OTOMATIS DIRENDER KE DOCX & PDF):\n' + lines.join('\n') + '\n';
+    return '\nPENGAYAAN VISUAL, GRAFIK, DIAGRAM SVG, KUTIPAN & FORMULA (OTOMATIS DIRENDER MENJADI GAMBAR TAJAM DI PRATINJAU, DOCX & PDF — BUKAN SCRIPT MENTAH):\n' +
+      lines.join('\n') +
+      '\nPENTING: Pastikan seluruh blok pagar `' + FENCE + 'chart-json`, `' + FENCE + 'svg-diagram`, dan `' + FENCE + 'image-prompt` selalu ditutup dengan `' + FENCE + '` pada baris baru dan tidak diletakkan di dalam sel tabel Markdown.\n';
+  }
+
+  /**
+   * Membangun spesifikasi baku 8 Komponen Modul Ajar Profesional (A–H)
+   * lengkap dengan Tabel Skenario Pembelajaran Berbasis Sintaks Resmi Model Belajar.
+   */
+  function buildModulAjarProfessionalSpec(prefs, cal, isCompactModul) {
+    const modelName = prefs.learningModel || 'Deep Learning (PBL)';
+    const syntaxSpec = getLearningModelSyntaxSpec(modelName);
+    const syntaxBullets = syntaxSpec.phases.map(function (p) { return '      * ' + p; }).join('\n');
+    const rubricClause = prefs.includeRubric !== false
+      ? 'WAJIB sertakan Tabel Rubrik Penilaian Analitik 4 Skala (**1 = Perlu Bimbingan, 2 = Cukup, 3 = Baik, 4 = Sangat Baik**) beserta Interval KKTP (0–50% Belum Mencapai, 51–70% Remedial Bagian Tertentu, 71–85% Tuntas, 86–100% Pengayaan).'
+      : 'Sertakan kriteria ketuntasan (KKTP) & pedoman penskoran yang terukur.';
+    const iceClause = prefs.includeIceBreaking !== false
+      ? 'Sertakan aktivitas *ice breaking* / pemantik kontekstual yang menggembirakan pada tahap Pendahuluan setiap pertemuan.'
+      : '';
+
+    return (
+      'WAJIB menyusun Modul Ajar secara profesional, operasional siap supervisi kepala sekolah/pengawas, dalam **8 KOMPONEN BAKU (A s.d. H)** berikut secara berurutan (gunakan heading `### A.` sampai `### H.`):\n' +
+      '1. **### A. Informasi Umum & Identitas Modul** — WAJIB format Tabel Markdown 2 kolom (Komponen | Uraian) berisi: Satuan Pendidikan, Nama Guru & NIP, Tahun Ajaran, Jenjang/Kelas/Fase, Semester, Mata Pelajaran, Kode TP & Topik/Bab, Alokasi Waktu Presisi (mis. `2 Pertemuan × 2 JP × ' + cal.jpMinutes + ' menit`), Target & Jumlah Peserta Didik (sesuai profil rombel DB), Model Pembelajaran (`' + modelName + '`), serta Sarana, Prasarana & Media.\n' +
+      '2. **### B. Identifikasi Kesiapan Murid & Pemetaan Diferensiasi** — Memuat: (a) Kompetensi Prasyarat, (b) 3–5 Pertanyaan Asesmen Diagnostik Awal singkat, dan (c) **Tabel Strategi Diferensiasi 3 Kelompok Kesiapan** dengan kolom persis: `| Kategori Kesiapan Murid | Ciri / Hasil Diagnostik | Diferensiasi Konten | Diferensiasi Proses | Diferensiasi Produk |` untuk 3 baris wajib: **Perlu Bimbingan (Awal)**, **Cakap (Berkembang)**, dan **Mahir (Pengayaan)**.\n' +
+      '3. **### C. Desain Pembelajaran Mendalam (Deep Learning) & 8 Dimensi Profil Lulusan** — Memuat: (a) CP, Tujuan Pembelajaran (ABCD) & indikator KKTP, (b) Pemahaman Bermakna (*Enduring Understanding*), (c) 2–3 Pertanyaan Pemantik HOTS, (d) **Tabel Pemetaan 3–5 dari 8 Dimensi Profil Lulusan** (*Keimanan & Ketakwaan, Kewargaan, Penalaran Kritis, Kreativitas, Kolaborasi, Kemandirian, Kesehatan, Komunikasi*) beserta wujud konkretnya di kelas, dan (e) **4 Pilar Pembelajaran Mendalam** (*Praktik Pedagogis, Kemitraan Pembelajaran, Lingkungan Pembelajaran, Pemanfaatan Digital*).\n' +
+      '4. **### D. Langkah-Langkah Pembelajaran Rinci Berbasis Sintaks Model (Wajib Per Pertemuan)** — Untuk **SETIAP PERTEMUAN** (Pertemuan 1, Pertemuan 2, dst.), WAJIB tulis dalam **Tabel Skenario 4 Kolom**:\n' +
+      '   `| Tahap & Alokasi Waktu | Fase Sintaks Model Pembelajaran | Uraian Aktivitas Guru & Peserta Didik (Operasional) | Pengalaman & Prinsip Deep Learning |`\n' +
+      '   - **Pendahuluan (10–15 menit):** Orientasi, salam, doa, cek kehadiran, asesmen diagnostik awal, apersepsi, pertanyaan pemantik, penyampaian tujuan. ' + iceClause + '\n' +
+      '   - **Kegiatan Inti (55–65 menit) — WAJIB MEMUNCULKAN SELURUH FASE SINTAKS RESMI `' + syntaxSpec.reference + '` SECARA EKSPLISIT & BERURUTAN** (jangan menulis langkah generik!):\n' +
+      syntaxBullets + '\n' +
+      '     Setiap baris sintaks harus menguraikan aktivitas konkret guru & siswa (termasuk tindakan diferensiasi bagi kelompok Awal/Cakap/Mahir).\n' +
+      '   - **Penutup (10–15 menit):** Penguatan konsep, *exit ticket* / cek pemahaman cepat, refleksi bersama, apresiasi, info pertemuan berikutnya, dan doa.\n' +
+      '5. **### E. Asesmen Pembelajaran Autentik & Rubrik KKTP 4 Skala** — Memuat: (a) Asesmen Diagnostik, (b) Asesmen Formatif (Tabel Lembar Observasi Sikap & Dimensi Profil Lulusan + Penilaian Kinerja/Diskusi), (c) Asesmen Sumatif (3–5 soal kontekstual HOTS + Kunci Jawaban & Pembahasan singkat), dan (d) ' + rubricClause + '\n' +
+      '6. **### F. Pengayaan & Remedial** — Langkah operasional terarah bagi siswa belum tuntas (tutor sebaya/pendampingan konsep inti) dan siswa mahir (proyek mini/kasus HOTS lanjutan).\n' +
+      '7. **### G. Refleksi Peserta Didik & Refleksi Pendidik** — Masing-masing 3–4 pertanyaan refleksi operasional siap isi.\n' +
+      '8. **### H. Lampiran Siap Pakai** — Memuat: (a) Ringkasan Materi Esensial (lengkapi dengan kotak `> **RUMUS PENTING:**` atau `> **STIMULUS:**` serta grafik/diagram SVG/ilustrasi bila aktif), (b) Glosarium (5–8 istilah kunci + definisi komunikatif), dan (c) Daftar Pustaka resmi Kemendikdasmen.\n' +
+      (isCompactModul
+        ? 'CATATAN KEDALAMAN (MODE PADAT): Seluruh 8 komponen A–H dan seluruh fase sintaks di Tabel Bagian D tetap WAJIB hadir lengkap, dengan uraian kalimat ringkas dan langsung operasional.'
+        : 'CATATAN KEDALAMAN (MODE LENGKAP PROFESIONAL): Tulis setiap komponen A–H secara tuntas, kaya contoh konkret sesuai konteks materi dan jenjang siswa, jangan disingkat atau dipotong dengan tanda "...".')
+    );
   }
 
   function buildPromptForStage(stageId, promptOpts) {
@@ -1272,6 +1389,8 @@
     const prefs = readDesignPrefsFromUI();
     const cfg = (state.currentUser && state.currentUser.aiConfig) || CONST.createDefaultAiConfig();
     const isTurbo = cfg.turboMode !== false;
+    // Nonaktifkan pemadatan Mode Turbo khusus untuk Modul Ajar Mode Lengkap agar A–H & Sintaks utuh
+    const applyTurboCompression = isTurbo && !(stageId === 'modul' && (prefs.modulDepth || 'lengkap') !== 'ringkas');
 
     const cal = (AG.master && typeof AG.master.computeCalendarStats === 'function')
       ? AG.master.computeCalendarStats()
@@ -1292,7 +1411,7 @@
 
     const studentProfileSummary = students.length
       ? 'Total ' + students.length + ' murid (Rombel: ' + ctx.rombel + '). Sampel profil belajar: ' +
-        students.slice(0, isTurbo ? 5 : 10).map(function (s) {
+        students.slice(0, applyTurboCompression ? 5 : 10).map(function (s) {
           return s.name + ' (' + s.gender + (s.notes ? ', ' + s.notes : '') + ')';
         }).join('; ')
       : 'Rombel heterogen 32 siswa (visual, auditori, kinestetik).';
@@ -1315,12 +1434,12 @@
       (reg.customCp ? ('- TEKS RESMI CP YANG DIKUNCI:\n"""\n' + reg.customCp + '\n"""\n') : '') +
       '\nIDENTITAS PERANGKAT:\n' +
       '- Sekolah: ' + (sch.name || 'Sekolah') + ' (' + (sch.city || '-') + ')\n' +
-      '- Guru Penyusun: ' + (state.currentUser ? state.currentUser.name : '-') + '\n' +
+      '- Guru Penyusun: ' + (state.currentUser ? state.currentUser.name : '-') + (state.currentUser && state.currentUser.nip ? (' (NIP. ' + state.currentUser.nip + ')') : '') + '\n' +
       '- Mata Pelajaran: ' + ctx.mapel + ' | Jenjang: ' + ctx.jenjang + ' | Kelas: ' + ctx.kelas + ' | Fase: ' + ctx.fase + '\n' +
       '- Kalender Sekolah: ' + calSummary + '\n' +
       '- Profil Murid: ' + studentProfileSummary + '\n' +
       (prefs.customNotes ? ('- Instruksi Tambahan Guru: ' + prefs.customNotes + '\n') : '') +
-      (isTurbo ? '- GAYA PENULISAN (MODE TURBO): Padat, terstruktur, langsung ke inti tabel & instrumen siap pakai tanpa bertele-tele.\n' : '') +
+      (applyTurboCompression ? '- GAYA PENULISAN (MODE TURBO): Padat, terstruktur, langsung ke inti tabel & instrumen siap pakai tanpa bertele-tele.\n' : '') +
       '\nATURAN OUTPUT: Langsung tulis isi dokumen resmi dalam Markdown GFM yang rapi (tanpa kata pengantar percakapan AI, tanpa membungkus seluruh jawaban dalam blok kode markdown). Gunakan tabel Markdown lengkap dan konsisten.\n\n';
 
     const refLimit = isTurbo ? 2400 : 4200;
@@ -1375,9 +1494,7 @@
         const depth = prefs.modulDepth || 'lengkap';
         const isCompactModul = depth === 'ringkas';
         const visualGuideModul = buildVisualPromptGuidelines('modul', prefs, ctx);
-        const componentsGuide = isCompactModul
-          ? 'Setiap Modul Ajar WAJIB memuat secara padat & siap praktik: **A. Identitas Modul & Alokasi**, **B. Kesiapan Murid & Diferensiasi**, **C. Tujuan & Desain Deep Learning**, **D. Langkah Pembelajaran Ringkas per Pertemuan (Awal, Inti: Memahami-Mengaplikasi-Merefleksi, Penutup)**, **E. Asesmen & Rubrik 4 Skala**, **F. Pengayaan/Remedial**.'
-          : 'Setiap Modul Ajar WAJIB memuat lengkap siap praktik: **A. Identitas Modul**, **B. Identifikasi Kesiapan Murid & Diferensiasi** (memanfaatkan profil rombel), **C. Desain Pembelajaran** (CP, TP, Lintas Disiplin, Praktik Pedagogis, Kemitraan, Lingkungan, Pemanfaatan Digital), **D. Langkah Pembelajaran Rinci per Pertemuan** (Awal, Inti: Memahami-Mengaplikasi-Merefleksi berprinsip Mindful-Meaningful-Joyful, Penutup), **E. Asesmen** (Diagnostik, Formatif, Sumatif + Tabel Rubrik 4 Skala), **F. Pengayaan & Remedial**, **G. Bahan Bacaan Ringkas & Glosarium**.';
+        const componentsGuide = buildModulAjarProfessionalSpec(prefs, cal, isCompactModul);
 
         if (pOpts.modulBatch && Array.isArray(pOpts.modulBatch.units) && pOpts.modulBatch.units.length) {
           const b = pOpts.modulBatch;
@@ -1388,7 +1505,7 @@
               '  - Kode TP: ' + u.kode + '\n' +
               '  - Materi Pokok: ' + u.materi + '\n' +
               '  - Tujuan Pembelajaran (dari Silabus): ' + u.tp + '\n' +
-              '  - Alokasi Waktu: ' + u.jp + ' JP (~' + u.estMeets + ' pertemuan × ' + cal.jpMinutes + ' menit/JP)\n' +
+              '  - Alokasi Waktu: ' + u.jp + ' JP (' + u.estMeets + ' pertemuan × ' + Math.max(1, Math.round(u.jp / Math.max(1, u.estMeets))) + ' JP × ' + cal.jpMinutes + ' menit)\n' +
               (u.pengalaman ? ('  - Pengalaman Belajar Silabus: ' + u.pengalaman + '\n') : '') +
               (u.asesmen ? ('  - Rencana Asesmen Silabus: ' + u.asesmen + '\n') : '') +
               (u.sumber ? ('  - Sumber/Media Silabus: ' + u.sumber + '\n') : '')
@@ -1396,37 +1513,44 @@
           }).join('\n');
 
           return headerContext +
-            'TUGAS TAHAP 6 — KOMPILASI MODUL AJAR 1 TAHUN BERBASIS SILABUS (SEMESTER ' + b.sem + ', BATCH ' + b.batchIndex + '/' + b.totalBatches + '):\n' +
-            'Pelajari rincian unit yang diekstrak langsung dari Silabus di bawah ini, lalu susun **' + b.units.length + ' Modul Ajar lengkap secara berurutan** (setiap unit wajib menjadi 1 Modul Ajar tersendiri!):\n\n' +
+            'TUGAS TAHAP 6 — KOMPILASI MODUL AJAR 1 TAHUN BERBASIS SILABUS (SEMESTER ' + b.sem + ', UNIT ' + b.batchIndex + '/' + b.totalBatches + '):\n' +
+            'Pelajari rincian unit dari Silabus di bawah ini, lalu susun **' + b.units.length + ' Modul Ajar profesional utuh** secara lengkap tanpa memotong bagian mana pun:\n\n' +
             unitSpecs + '\n' +
-            '- Model Pembelajaran Utama: ' + (prefs.learningModel || 'Deep Learning (PBL)') + '\n' +
+            '- Model & Sintaks Pembelajaran: ' + (prefs.learningModel || 'Deep Learning (PBL)') + '\n' +
             '- Strategi Diferensiasi: ' + (prefs.diffStrategy || 'Konten, Proses & Produk') + '\n' +
-            '- Tambahan: ' + (prefs.includeIceBreaking !== false ? 'Sertakan pemantik/ice breaking kontekstual; ' : '') + (prefs.includeRubric !== false ? 'Sertakan tabel rubrik 4 skala.' : '') + '\n' +
-            '- FORMAT JUDUL WAJIB tiap modul: awali masing-masing modul dengan heading tepat `## MODUL AJAR [Nomor] — [Kode TP]: [Materi Pokok]` (gunakan `###` untuk sub-bagian A–G agar pemisah halaman otomatis di DOCX/PDF rapi).\n' +
-            '- ' + componentsGuide + visualGuideModul;
+            '- FORMAT JUDUL WAJIB tiap modul: awali masing-masing modul dengan heading tepat `## MODUL AJAR [Nomor] — [Kode TP]: [Materi Pokok]` (gunakan `### A.` s.d. `### H.` untuk 8 komponen baku agar pemisah halaman otomatis di DOCX/PDF rapi).\n\n' +
+            componentsGuide + '\n' + visualGuideModul;
         }
 
         if (pOpts.overrideModulSem === 'SEM1' || pOpts.overrideModulSem === 'SEM2') {
           const semNum = pOpts.overrideModulSem === 'SEM1' ? 1 : 2;
           const semJp = semNum === 1 ? cal.s1.jp : cal.s2.jp;
           const semMeet = semNum === 1 ? cal.s1.meetings : cal.s2.meetings;
+          const partNo = Number(pOpts.modulPartNo) || 1;
+          const partTotal = Number(pOpts.modulPartTotal) || 1;
+          const startNum = Number(pOpts.startModNum) || 1;
+          const partHint = partTotal > 1
+            ? (' (Bagian ' + partNo + ' dari ' + partTotal + ' — fokus pada 1–2 Bab/Unit khusus bagian ini mulai dari Modul Ajar ' + startNum + ')')
+            : '';
+
           return headerContext + (silabusRef || atpRef) +
-            'TUGAS TAHAP 6 — KOMPILASI MODUL AJAR LENGKAP **SEMESTER ' + semNum + ' (' + (semNum === 1 ? 'GANJIL' : 'GENAP') + ')** BERBASIS SILABUS/ATP.\n' +
+            'TUGAS TAHAP 6 — KOMPILASI MODUL AJAR PROFESIONAL **SEMESTER ' + semNum + ' (' + (semNum === 1 ? 'GANJIL' : 'GENAP') + ')' + partHint + '**.\n' +
             '- Total Beban Semester ' + semNum + ': ' + semJp + ' JP (' + semMeet + ' pertemuan, 1 JP = ' + cal.jpMinutes + ' menit).\n' +
-            '- Susun **3 hingga 4 Modul Ajar lengkap** yang mencakup SELURUH materi Semester ' + semNum + ' dari Silabus/ATP di atas.\n' +
-            '- Model Pembelajaran: ' + (prefs.learningModel || 'Deep Learning (PBL)') + ' | Diferensiasi: ' + (prefs.diffStrategy || 'Konten, Proses & Produk') + '\n' +
-            '- Awali setiap modul dengan heading tepat `## MODUL AJAR [Nomor] — [Kode TP]: [Materi Pokok]` (sub-bagian memakai `###`).\n' +
-            '- ' + componentsGuide + visualGuideModul;
+            '- Susun **' + (partTotal > 1 ? '1 hingga 2' : '2 hingga 3') + ' Modul Ajar profesional utuh** untuk materi Semester ' + semNum + ' sesuai urutan ATP/CP di atas.\n' +
+            '- Model & Sintaks Pembelajaran: ' + (prefs.learningModel || 'Deep Learning (PBL)') + ' | Diferensiasi: ' + (prefs.diffStrategy || 'Konten, Proses & Produk') + '\n' +
+            '- Awali setiap modul dengan heading tepat `## MODUL AJAR [Nomor] — [Kode TP]: [Materi Pokok]` (gunakan `### A.` s.d. `### H.` untuk 8 komponen baku).\n\n' +
+            componentsGuide + '\n' + visualGuideModul;
         }
 
+        const totalJpSingle = Math.max(1, prefs.meets || 2) * Math.max(1, Math.round(cal.jpPerWeek / Math.max(1, cal.meetPerWeek)));
         return headerContext + (silabusRef || atpRef) +
-          'TUGAS TAHAP 6: Susun **MODUL AJAR / RPP PEMBELAJARAN MENDALAM (DEEP LEARNING)** siap praktik.\n' +
+          'TUGAS TAHAP 6: Susun **1 MODUL AJAR PROFESIONAL PEMBELAJARAN MENDALAM (DEEP LEARNING)** siap praktik & supervisi.\n' +
           '- Fokus Topik/Bab: ' + (prefs.topic || 'Ambil Bab/TP pertama dari Silabus/ATP') + '\n' +
-          '- Jumlah Pertemuan: ' + (prefs.meets || 2) + ' pertemuan (' + (Math.max(1, prefs.meets || 2) * Math.round(cal.jpPerWeek / Math.max(1, cal.meetPerWeek))) + ' JP × ' + cal.jpMinutes + ' menit)\n' +
-          '- Model Pembelajaran: ' + (prefs.learningModel || 'Deep Learning (PBL)') + '\n' +
+          '- Jumlah Pertemuan: ' + (prefs.meets || 2) + ' pertemuan (' + totalJpSingle + ' JP × ' + cal.jpMinutes + ' menit)\n' +
+          '- Model & Sintaks Pembelajaran: ' + (prefs.learningModel || 'Deep Learning (PBL)') + '\n' +
           '- Strategi Diferensiasi: ' + (prefs.diffStrategy || 'Konten, Proses & Produk') + '\n' +
-          '- Komponen Tambahan: ' + (prefs.includeIceBreaking !== false ? 'Sertakan pemantik/ice breaking; ' : '') + (prefs.includeRubric !== false ? 'Sertakan rubrik 4 skala.' : '') + '\n' +
-          '- ' + componentsGuide + visualGuideModul;
+          '- Awali dengan heading `## MODUL AJAR 1 — [Kode TP]: [Topik/Materi Pokok]` dan susun lengkap seluruh 8 komponen `### A.` s.d. `### H.`.\n\n' +
+          componentsGuide + '\n' + visualGuideModul;
       }
 
       case 'lkpd': {
@@ -1564,7 +1688,9 @@
       if (stageId === 'modul' && (prefs.modulScope || 'FULL_YEAR') !== 'SINGLE') {
         const scope = prefs.modulScope || 'FULL_YEAR';
         const syl = extractSyllabusUnitsForModul();
-        const perBatch = prefs.modulDepth === 'ringkas' ? 3 : 2;
+        // Mode Lengkap: 1 Modul Ajar Utuh per panggilan AI agar A–H, Sintaks & Visual tidak pernah terpotong
+        const perBatch = prefs.modulDepth === 'ringkas' ? 2 : 1;
+        const modulMaxTokens = prefs.modulDepth === 'ringkas' ? 10240 : 14336;
         let combinedOut = buildModulAnnualHeaderToc(ctx, syl, scope);
         state.stageDrafts[stageId] = combinedOut;
 
@@ -1592,7 +1718,10 @@
             if (b.isFirstOfSem) {
               combinedOut += '\n\n## BAGIAN ' + (b.sem === 1 ? 'I' : 'II') + ' — SEMESTER ' + b.sem + ' (' + (b.sem === 1 ? 'GANJIL' : 'GENAP') + ')\n';
             }
-            const batchLabel = 'Modul Batch ' + (bIdx + 1) + '/' + batches.length + ' (Sem ' + b.sem + ')';
+            const firstCode = b.units[0] ? b.units[0].kode : ('Unit ' + b.startNumber);
+            const batchLabel = b.units.length === 1
+              ? ('Modul ' + b.startNumber + '/' + batches.length + ' (' + firstCode + ' • Sem ' + b.sem + ')')
+              : ('Modul Batch ' + (bIdx + 1) + '/' + batches.length + ' (Sem ' + b.sem + ')');
             const prompt = buildPromptForStage('modul', {
               modulBatch: {
                 sem: b.sem,
@@ -1607,7 +1736,7 @@
               stageId: 'modul',
               stageTag: 'MODUL ' + (bIdx + 1) + '/' + batches.length,
               preferredKeyOffset: (tOpts.preferredKeyOffset || 0) + bIdx,
-              maxOutputTokens: 10240,
+              maxOutputTokens: modulMaxTokens,
               onStatus: cbs.onStatus,
               onChunk: cbs.onChunk
             });
@@ -1618,25 +1747,37 @@
           return combinedOut;
         }
 
+        // Fallback ketika Silabus belum dibuat: pecah 2 panggilan per semester agar tiap Modul utuh A–H
         const sems = scope === 'SEM1' ? ['SEM1'] : (scope === 'SEM2' ? ['SEM2'] : ['SEM1', 'SEM2']);
+        const partsPerSem = prefs.modulDepth === 'ringkas' ? 1 : 2;
+        let fallbackModCounter = 1;
         for (let sIdx = 0; sIdx < sems.length; sIdx++) {
           if (state.userAbortedChain) throw new Error('Proses dihentikan oleh pengguna.');
           const semCode = sems[sIdx];
-          const label = semCode === 'SEM1' ? 'Modul Semester 1' : 'Modul Semester 2';
           combinedOut += '\n\n## BAGIAN ' + (semCode === 'SEM1' ? 'I — SEMESTER 1 (GANJIL)' : 'II — SEMESTER 2 (GENAP)') + '\n';
-          const prompt = buildPromptForStage('modul', { overrideModulSem: semCode });
-          const cbs = makeStreamCallbacks(combinedOut, label);
-          const part = await AG.gemini.executeWithMultiKeyPool(prompt, {
-            stageId: 'modul',
-            stageTag: semCode,
-            preferredKeyOffset: (tOpts.preferredKeyOffset || 0) + sIdx,
-            maxOutputTokens: 10240,
-            onStatus: cbs.onStatus,
-            onChunk: cbs.onChunk
-          });
-          combinedOut += '\n\n' + autoTidyStageMarkdown(part);
-          state.stageDrafts[stageId] = combinedOut;
-          saveStageDocumentById(stageId, true);
+          for (let pNo = 1; pNo <= partsPerSem; pNo++) {
+            if (state.userAbortedChain) throw new Error('Proses dihentikan oleh pengguna.');
+            const label = (semCode === 'SEM1' ? 'Modul Sem 1' : 'Modul Sem 2') + (partsPerSem > 1 ? (' (' + pNo + '/' + partsPerSem + ')') : '');
+            const prompt = buildPromptForStage('modul', {
+              overrideModulSem: semCode,
+              modulPartNo: pNo,
+              modulPartTotal: partsPerSem,
+              startModNum: fallbackModCounter
+            });
+            const cbs = makeStreamCallbacks(combinedOut, label);
+            const part = await AG.gemini.executeWithMultiKeyPool(prompt, {
+              stageId: 'modul',
+              stageTag: semCode + (partsPerSem > 1 ? ('-' + pNo) : ''),
+              preferredKeyOffset: (tOpts.preferredKeyOffset || 0) + (sIdx * partsPerSem) + (pNo - 1),
+              maxOutputTokens: modulMaxTokens,
+              onStatus: cbs.onStatus,
+              onChunk: cbs.onChunk
+            });
+            combinedOut += '\n\n' + autoTidyStageMarkdown(part);
+            state.stageDrafts[stageId] = combinedOut;
+            saveStageDocumentById(stageId, true);
+            fallbackModCounter += 2;
+          }
         }
         return combinedOut;
       }
@@ -1672,10 +1813,14 @@
       // KASUS STANDAR (Tahap 1–5, Modul Single, LKPD, Quiz, atau ASAS 1 Semester)
       const prompt = buildPromptForStage(stageId);
       const cbs = makeStreamCallbacks('', stObj.short);
+      const stdMaxTokens = stageId === 'modul'
+        ? (prefs.modulDepth === 'ringkas' ? 10240 : 14336)
+        : undefined;
       const rawOut = await AG.gemini.executeWithMultiKeyPool(prompt, {
         stageId: stageId,
         stageTag: stObj.short,
         preferredKeyOffset: tOpts.preferredKeyOffset || 0,
+        maxOutputTokens: stdMaxTokens,
         onStatus: cbs.onStatus,
         onChunk: cbs.onChunk
       });

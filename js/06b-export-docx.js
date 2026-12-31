@@ -4,12 +4,16 @@
    Tanggung jawab:
    - Membangun file Microsoft Word native (.docx / Office Open XML valid)
      tanpa trik HTML .doc sehingga rapi dibuka di MS Word, LibreOffice & Google Docs
-   - Menyematkan Kop Surat resmi dengan Logo Dinas (kiri) & Logo Sekolah (kanan)
-   - Menyusun Kotak Identitas Perangkat Ajar, Tabel Proporsional & Blok TTD
+   - Menyematkan Kop Surat resmi 1 atau 2 baris instansi (Dinas + Cabang Dinas
+     Opsional) dengan Logo Dinas (kiri) & Logo Sekolah (kanan) + garis ganda
+   - Menyusun Kotak Identitas Perangkat Ajar (sinkron Tahun Ajaran dinamis
+     Kalender Global), Tabel Proporsional, Anti-Gap Baris Panjang, & Blok TTD
    - Merender matriks PROMES 36 kolom penuh warna (Auto-Landscape) yang sinkron
      dengan minggu efektif (EF) + jadwal rinci per pertemuan + rekap tahunan
-   - Mendukung Paket 2: Formula Matematika & Fisika 300 DPI, Grafik chart-json,
-     Diagram SVG, Ilustrasi Edukatif AI, serta Kotak Stimulus / Rumus / Kutipan
+   - Mendukung Paket 2 Visual: Formula Matematika & Fisika 300 DPI, Grafik
+     chart-json, Diagram SVG, Auto-Render Ilustrasi Edukatif AI (dengan fallback
+     Kartu Visual Edukatif), serta Kotak Stimulus / Rumus / Kutipan
+   - Pemuatan pustaka selektif JSZip (tidak menunggu CDN jsPDF)
    - Menambahkan running header halaman 2+ & footer "Halaman X dari Y" otomatis
    - Mendaftarkan generateDocxBlobForStage & exportStageDocx ke AG.exporter
    ============================================================================ */
@@ -88,6 +92,18 @@
       out[widestIdx] = Math.max(200, out[widestIdx] + diff);
     }
     return out;
+  }
+
+  function extractSemesterYearPair(meta, pm) {
+    const yrStr = String((meta && meta.year) || (state.DB && state.DB.school && state.DB.school.year) || '2026/2027');
+    const m = yrStr.match(/(20\d{2})\s*[\/\-]\s*(20\d{2})/);
+    if (m) return { y1: m[1], y2: m[2] };
+    const m1 = pm && pm.sem1Months && pm.sem1Months[0] && String(pm.sem1Months[0].month || '').match(/(20\d{2})/);
+    const m2 = pm && pm.sem2Months && pm.sem2Months[0] && String(pm.sem2Months[0].month || '').match(/(20\d{2})/);
+    return {
+      y1: m1 ? m1[1] : '2026',
+      y2: m2 ? m2[1] : '2027'
+    };
   }
 
   function makeWordFieldRun(fieldName, sizeHalfPt, colorHex) {
@@ -330,9 +346,33 @@
     );
   }
 
-  // ---------------------- 2. KOP SURAT, IDENTITAS & TANDA TANGAN ----------------------
+  // ---------------------- 2. KOP SURAT (1 ATAU 2 BARIS INSTANSI), IDENTITAS & TTD ----------------------
+  /**
+   * Memisahkan teks Instansi menjadi Baris 1 (Dinas) dan Baris 2 (Cabang Dinas Opsional)
+   * secara native agar tercetak rapi dan seimbang di MS Word.
+   */
+  function parseSchoolInstansiLines(school) {
+    const s = school || {};
+    const rawInst = String(s.instansi || 'DINAS PENDIDIKAN');
+    let baris1 = rawInst.trim();
+    let baris2 = String(s.instansiCabang || '').trim();
+
+    if (rawInst.indexOf('\n') !== -1) {
+      const parts = rawInst.split(/\r?\n/).map(function (p) { return p.trim(); }).filter(Boolean);
+      baris1 = parts[0] || 'DINAS PENDIDIKAN';
+      if (parts.length > 1) {
+        baris2 = parts.slice(1).join(' ');
+      }
+    }
+    return {
+      baris1: baris1 || 'DINAS PENDIDIKAN',
+      baris2: baris2
+    };
+  }
+
   function buildKopXml(usableTwips, logoDinasInfo, logoSekolahInfo) {
     const s = (state.DB && state.DB.school) || {};
+    const inst = parseSchoolInstansiLines(s);
     const maxPx = Math.min(80, Math.max(46, Number(s.logoSize || 68)));
     const hasLeft = Boolean(logoDinasInfo && logoDinasInfo.rId);
     const hasRight = Boolean(logoSekolahInfo && logoSekolahInfo.rId);
@@ -359,9 +399,14 @@
 
     colWidths.push(centerW);
     const kopText =
-      buildParagraphXml(String(s.instansi || 'DINAS PENDIDIKAN').toUpperCase(), {
-        align: 'center', bold: true, sizeHalfPt: 19, color: '1E293B', spaceBefore: 0, spaceAfter: 18
+      buildParagraphXml(inst.baris1.toUpperCase(), {
+        align: 'center', bold: true, sizeHalfPt: 19, color: '1E293B', spaceBefore: 0, spaceAfter: inst.baris2 ? 12 : 18
       }) +
+      (inst.baris2
+        ? buildParagraphXml(inst.baris2.toUpperCase(), {
+            align: 'center', bold: true, sizeHalfPt: 19, color: '1E293B', spaceBefore: 0, spaceAfter: 18
+          })
+        : '') +
       buildParagraphXml(String(s.name || 'NAMA SEKOLAH').toUpperCase(), {
         align: 'center', bold: true, sizeHalfPt: 27, color: '000000', spaceBefore: 0, spaceAfter: 18
       }) +
@@ -396,6 +441,7 @@
     const cal = CORE ? CORE.getCalendarSummary() : {
       s1: { jp: 0, meetings: 0 }, s2: { jp: 0, meetings: 0 }, jpPerWeek: 4, meetPerWeek: 2, jpMinutes: 40
     };
+    const activeYear = (meta && meta.year) || cal.academicYear || s.year || '2026/2027';
 
     const w1 = Math.round(usableTwips * 0.16);
     const w2 = Math.round(usableTwips * 0.34);
@@ -403,7 +449,7 @@
     const w4 = usableTwips - w1 - w2 - w3;
 
     const rows = [
-      ['Satuan Pendidikan', s.name || '-', 'Tahun Ajaran', (s.year || '2026/2027') + ' • ' + (reg.skUtama || 'BKPDM 020/2026')],
+      ['Satuan Pendidikan', s.name || '-', 'Tahun Ajaran', activeYear + ' • ' + (reg.skUtama || 'BKPDM 020/2026')],
       ['Mata Pelajaran', meta.mapel || '-', 'Jenjang / Kls / Fase', (meta.jenjang || 'SMP') + ' / Kelas ' + (meta.kelas || '-') + ' / Fase ' + (meta.fase || 'D')],
       ['Guru Pengampu', meta.teacherName || '-', 'Alokasi Kalender', cal.jpPerWeek + ' JP/mgg (' + cal.meetPerWeek + ' pert × ' + cal.jpMinutes + '\') • S1: ' + cal.s1.jp + ' JP | S2: ' + cal.s2.jp + ' JP']
     ];
@@ -427,6 +473,7 @@
 
   function buildTtdXml(usableTwips, meta) {
     const s = (state.DB && state.DB.school) || {};
+    const activeYear = (meta && meta.year) || s.year || '2026/2027';
     const leftW = Math.floor(usableTwips / 2);
     const rightW = usableTwips - leftW;
 
@@ -437,7 +484,7 @@
       buildParagraphXml('NIP. ' + (s.kepsekNip || '-'), { sizeHalfPt: 18, spaceAfter: 0 });
 
     const rightXml =
-      buildParagraphXml((s.city || 'Kota') + ', Tahun Ajaran ' + (s.year || '2026/2027'), { sizeHalfPt: 19, spaceBefore: 160, spaceAfter: 16 }) +
+      buildParagraphXml((s.city || 'Kota') + ', Tahun Ajaran ' + activeYear, { sizeHalfPt: 19, spaceBefore: 160, spaceAfter: 16 }) +
       buildParagraphXml('Guru Mata Pelajaran', { bold: true, sizeHalfPt: 19, spaceAfter: 720 }) +
       buildParagraphXml(meta.teacherName || '-', { bold: true, underline: true, sizeHalfPt: 19, spaceAfter: 16 }) +
       buildParagraphXml('NIP. ' + (meta.teacherNip || '-'), { sizeHalfPt: 18, spaceAfter: 0 });
@@ -722,7 +769,7 @@
     let w = Number(asset.cssWidthPx) || Math.round((Number(asset.widthPx) || 400) / 2.2);
     let h = Number(asset.cssHeightPx) || Math.round((Number(asset.heightPx) || 200) / 2.2);
 
-    // Pastikan grafik / ilustrasi cukup jelas terbaca (minimal 76% lebar efektif bila rasio lebar)
+    // Pastikan grafik / diagram / ilustrasi cukup besar agar angka & label terbaca nyaman
     if (!isFormula && w < maxW * 0.72 && (w / Math.max(1, h)) >= 1.15) {
       const upScale = Math.min(1.35, (maxW * 0.84) / Math.max(1, w));
       w = Math.round(w * upScale);
@@ -829,13 +876,20 @@
           const shouldBreak = /^(MODUL\s+AJAR\s+(?:[2-9]|\d{2,})\b|BAGIAN\s+II\b|PAKET\s+B\b)/i.test(cleanHeading);
           xml += buildParagraphXml(cleanHeading, {
             bold: true, sizeHalfPt: Math.round(21 * fScale), color: '0F172A',
-            borderLeft: '1E3A8A', spaceBefore: Math.round(150 * lScale), spaceAfter: Math.round(65 * lScale),
+            borderLeft: '1E3A8A', fill: 'EEF2FF',
+            spaceBefore: shouldBreak ? 0 : Math.round(150 * lScale), spaceAfter: Math.round(70 * lScale),
             keepNext: true, pageBreakBefore: shouldBreak
+          });
+        } else if (b.level === 3) {
+          xml += buildParagraphXml(cleanHeading, {
+            bold: true, sizeHalfPt: baseSz, color: '1E3A8A',
+            borderBottom: 'CBD5E1', borderBottomSz: 4,
+            spaceBefore: Math.round(115 * lScale), spaceAfter: 50, keepNext: true
           });
         } else {
           xml += buildParagraphXml(cleanHeading, {
-            bold: true, sizeHalfPt: baseSz, color: '1E293B',
-            spaceBefore: Math.round(110 * lScale), spaceAfter: 45, keepNext: true
+            bold: true, sizeHalfPt: Math.max(17, baseSz - 1), color: '1E293B',
+            spaceBefore: Math.round(90 * lScale), spaceAfter: 40, keepNext: true
           });
         }
       } else if (b.type === 'paragraph') {
@@ -927,7 +981,13 @@
 
         (b.rows || []).forEach(function (r, rIdx) {
           const fill = rIdx % 2 === 1 ? 'F8FAFC' : '';
-          rowsXml += '<w:tr><w:trPr><w:cantSplit/></w:trPr>';
+          // Hitung panjang isi baris agar baris skenario sintaks yang sangat panjang tidak menyisakan ruang kosong besar di bawah halaman
+          let rowCharLen = 0;
+          for (let cIdx = 0; cIdx < colCount; cIdx++) {
+            rowCharLen += String(r[cIdx] != null ? r[cIdx] : '').length;
+          }
+          const allowCantSplit = rowCharLen < 950;
+          rowsXml += '<w:tr>' + (allowCantSplit ? '<w:trPr><w:cantSplit/></w:trPr>' : '');
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
             const cellVal = r[cIdx] != null ? r[cIdx] : '';
             const center = CORE && CORE.isCenterColumnHeader(b.headers[cIdx]);
@@ -1088,7 +1148,8 @@
       throw new Error('Konten dokumen tahap ini masih kosong.');
     }
 
-    await U.ensureExportLibraries();
+    // Muat hanya JSZip (tidak perlu menunggu CDN jsPDF saat ekspor Word)
+    await U.ensureExportLibraries({ zip: true, pdf: false });
     if (!window.JSZip) {
       throw new Error('Pustaka JSZip gagal dimuat. Periksa koneksi internet Anda.');
     }
@@ -1100,6 +1161,10 @@
     const showKop = (customMeta && typeof customMeta.includeKop === 'boolean')
       ? customMeta.includeKop
       : (kopToggle ? kopToggle.checked : true);
+    // Otomatis render ilustrasi AI yang belum di-cache bila tersedia key Gemini/OpenAI (maks 3 gambar/dokumen)
+    const autoGenImages = (customMeta && typeof customMeta.autoGenerateMissingImages === 'boolean')
+      ? customMeta.autoGenerateMissingImages
+      : true;
 
     const zip = new window.JSZip();
     const extraImageTypes = {};
@@ -1180,13 +1245,14 @@
 
       if (stageId === 'promes') {
         const pm = CORE.buildPromesModelFromMarkdown(contentText);
+        const yrs = extractSemesterYearPair(meta, pm);
         bodyXml += buildParagraphXml('PROGRAM SEMESTER (PROMES)', {
           align: 'center', bold: true, sizeHalfPt: 25, color: '000000',
           borderBottom: '0F172A', borderBottomSz: 12, spaceBefore: 30, spaceAfter: 80, keepNext: true
         });
         bodyXml += buildIdentityTableXml(usableTwips, meta);
-        bodyXml += buildPromesSemesterXml(usableTwips, 1, 'A. SEMESTER 1 (GANJIL) — JULI S.D. DESEMBER', pm.sem1Months, pm.alloc1, false);
-        bodyXml += buildPromesSemesterXml(usableTwips, 2, 'B. SEMESTER 2 (GENAP) — JANUARI S.D. JUNI', pm.sem2Months, pm.alloc2, true);
+        bodyXml += buildPromesSemesterXml(usableTwips, 1, 'A. SEMESTER 1 (GANJIL) — JULI S.D. DESEMBER ' + yrs.y1, pm.sem1Months, pm.alloc1, false);
+        bodyXml += buildPromesSemesterXml(usableTwips, 2, 'B. SEMESTER 2 (GENAP) — JANUARI S.D. JUNI ' + yrs.y2, pm.sem2Months, pm.alloc2, true);
         bodyXml += buildPromesAnnualRecapXml(usableTwips, pm);
 
         if (pm.catatan) {
@@ -1199,7 +1265,10 @@
           const tailBlocks = CORE.parseMarkdownToBlocks(pm.tailMarkdown);
           if (tailBlocks.length) {
             if (AG.visualEngine && typeof AG.visualEngine.preRenderBlocksForExport === 'function') {
-              await AG.visualEngine.preRenderBlocksForExport(tailBlocks, { autoGenerateMissingImages: false });
+              await AG.visualEngine.preRenderBlocksForExport(tailBlocks, {
+                autoGenerateMissingImages: autoGenImages,
+                maxAutoGenerateImages: 3
+              });
             }
             bodyXml += buildBlocksXml(tailBlocks, usableTwips, isLand, specs, mediaHelper);
           }
@@ -1207,7 +1276,10 @@
       } else {
         const blocks = CORE.parseMarkdownToBlocks(contentText);
         if (AG.visualEngine && typeof AG.visualEngine.preRenderBlocksForExport === 'function') {
-          await AG.visualEngine.preRenderBlocksForExport(blocks, { autoGenerateMissingImages: false });
+          await AG.visualEngine.preRenderBlocksForExport(blocks, {
+            autoGenerateMissingImages: autoGenImages,
+            maxAutoGenerateImages: 3
+          });
         }
         if (blocks.length > 0 && blocks[0].type === 'heading' && blocks[0].level === 1) {
           bodyXml += buildBlocksXml([blocks[0]], usableTwips, isLand, specs, mediaHelper);
@@ -1298,7 +1370,18 @@
       return;
     }
 
-    U.showToast('Menyusun file Microsoft Word (.docx)...', 'info');
+    const vis = (AG.visualEngine && typeof AG.visualEngine.inspectVisualElementsInMarkdown === 'function')
+      ? AG.visualEngine.inspectVisualElementsInMarkdown(text)
+      : null;
+    const pendingImgs = vis ? Math.max(0, vis.imagePrompts - vis.cachedImages) : 0;
+
+    U.showToast(
+      pendingImgs > 0
+        ? ('Menyusun DOCX + merender otomatis ' + Math.min(3, pendingImgs) + ' ilustrasi AI...')
+        : 'Menyusun file Microsoft Word (.docx)...',
+      'info'
+    );
+
     try {
       const result = await generateDocxBlobForStage(stageId, text, customMeta);
       U.triggerBlobDownload(result.blob, result.fileName);
@@ -1307,6 +1390,10 @@
         (result.specs.orientation === 'landscape' ? 'Landscape' : 'Portrait') + '): ' + result.fileName,
         'success'
       );
+      // Segarkan pratinjau visual bila ilustrasi baru selesai masuk cache
+      if (pendingImgs > 0 && AG.pipeline && typeof AG.pipeline.renderDesignStudioPanel === 'function') {
+        AG.pipeline.renderDesignStudioPanel();
+      }
     } catch (err) {
       console.error('[Export DOCX] Error:', err);
       U.showToast('Gagal membuat DOCX: ' + (err.message || err), 'error');

@@ -44,11 +44,85 @@
 
   // Cache memori sesi aktif (menghindari render ulang rumus/grafik/SVG yang sama)
   const memoryAssetCache = new Map();
+  const MAX_MEMORY_ASSETS = 120;
   let mathJaxPromise = null;
   let chartJsPromise = null;
   let persistentImgCache = null;
 
-  // ---------------------- 1. UTILITAS HASH, CACHE & LAZY-LOAD CDN ----------------------
+  // Memoisasi inspektor markdown agar render ulang UI/tab tidak memindai dokumen besar berulang kali
+  let lastInspectHash = '';
+  let lastInspectResult = null;
+
+  // ---------------------- 1. UTILITAS HASH, CACHE, YIELD & LAZY-LOAD CDN ----------------------
+  /**
+   * Memberi jeda singkat ke main thread browser (1 frame animasi + fallback 32ms
+   * untuk tab latar belakang) agar UI tetap bisa diklik/digulir dan tidak memicu
+   * peringatan "Page Unresponsive".
+   */
+  function yieldToMainThread() {
+    return new Promise(function (resolve) {
+      let settled = false;
+      const done = function () {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      setTimeout(done, 32);
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(function () {
+          setTimeout(done, 0);
+        });
+      } else {
+        setTimeout(done, 0);
+      }
+    });
+  }
+
+  /**
+   * Membatasi jumlah aset PNG Base64 di RAM agar sesi panjang tidak membengkakkan memori browser.
+   */
+  function pruneMemoryAssetCache() {
+    if (memoryAssetCache.size <= MAX_MEMORY_ASSETS) return;
+    const excess = memoryAssetCache.size - MAX_MEMORY_ASSETS;
+    let removed = 0;
+    for (const key of memoryAssetCache.keys()) {
+      memoryAssetCache.delete(key);
+      removed++;
+      if (removed >= excess) break;
+    }
+  }
+
+  /**
+   * Pembungkus fetch() dengan AbortController timeout ketat agar permintaan gambar AI
+   * tidak pernah menggantung tanpa batas waktu.
+   */
+  async function fetchJsonWithTimeout(url, fetchOpts, timeoutMs) {
+    const ms = Number(timeoutMs) || 14000;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(function () {
+          try { controller.abort(); } catch (_) {}
+        }, ms)
+      : null;
+
+    try {
+      const opts = Object.assign({}, fetchOpts || {});
+      if (controller) opts.signal = controller.signal;
+      const res = await fetch(url, opts);
+      const json = await res.json().catch(function () { return {}; });
+      return { ok: res.ok, status: res.status, json: json };
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        const timeoutErr = new Error('Timeout permintaan gambar (' + Math.round(ms / 1000) + ' dtk).');
+        timeoutErr.httpStatus = 408;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /**
    * Hash deterministik FNV-1a 32-bit untuk kunci cache cepat tanpa dependensi eksternal.
    */
@@ -1212,6 +1286,10 @@
   function storeCachedIllustration(rawSpec, asset) {
     const key = getIllustrationCacheKey(rawSpec);
     memoryAssetCache.set(key, asset);
+    pruneMemoryAssetCache();
+    // Batalkan memo inspektor agar jumlah gambar ter-cache langsung terbarui
+    lastInspectHash = '';
+    lastInspectResult = null;
     const store = loadPersistentImageCache();
     store[key] = {
       dataUrl: asset.dataUrl,
@@ -1313,13 +1391,9 @@
       ? AG.gemini.sanitizeApiKey(keyObj.key)
       : String(keyObj.key || '').trim();
 
-    // Urutan model gambar Gemini aktif 2026 (Flash Image terlebih dulu karena kuota lebih ramah)
-    const flashImgModels = [
-      'gemini-2.5-flash-image',
-      'gemini-2.5-flash-image-preview',
-      'gemini-3.1-flash-image-preview',
-      'gemini-2.0-flash-exp-image-generation'
-    ];
+    // Batasi maksimal 2 model tercepat (1 Flash Image + 1 Imagen 4) dengan timeout 14 detik
+    // dan fail-fast pada 401/403/429 agar ekspor tidak pernah terasa hang
+    const flashImgModels = ['gemini-2.5-flash-image'];
     let lastErr = null;
 
     for (let i = 0; i < flashImgModels.length; i++) {
@@ -1327,7 +1401,7 @@
       try {
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
           encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cleanKey);
-        const res = await fetch(url, {
+        const res = await fetchJsonWithTimeout(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1336,13 +1410,15 @@
               responseModalities: ['IMAGE', 'TEXT']
             }
           })
-        });
-        const json = await res.json().catch(function () { return {}; });
+        }, 14000);
+
         if (!res.ok) {
-          throw new Error((json.error && json.error.message) || ('HTTP ' + res.status));
+          const apiErr = new Error((res.json.error && res.json.error.message) || ('HTTP ' + res.status));
+          apiErr.httpStatus = res.status;
+          throw apiErr;
         }
 
-        const parts = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts) || [];
+        const parts = (res.json.candidates && res.json.candidates[0] && res.json.candidates[0].content && res.json.candidates[0].content.parts) || [];
         const imgPart = parts.find(function (p) { return p && p.inlineData && p.inlineData.data; });
         if (imgPart) {
           const mime = imgPart.inlineData.mimeType || 'image/png';
@@ -1354,29 +1430,35 @@
         }
       } catch (err) {
         lastErr = err;
+        // Langsung hentikan percobaan pada key ini bila invalid (401/403) atau limit kuota (429)
+        if (err && (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 429)) {
+          throw err;
+        }
       }
     }
 
-    const imagenModels = ['imagen-4.0-fast-generate-001', 'imagen-4.0-generate-001', 'imagen-3.0-generate-002'];
+    const imagenModels = ['imagen-4.0-fast-generate-001'];
     const safeAspect = ['1:1', '3:4', '4:3', '9:16', '16:9'].includes(aspect) ? aspect : '16:9';
     for (let j = 0; j < imagenModels.length; j++) {
       const imModel = imagenModels[j];
       try {
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
           encodeURIComponent(imModel) + ':predict?key=' + encodeURIComponent(cleanKey);
-        const res = await fetch(url, {
+        const res = await fetchJsonWithTimeout(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             instances: [{ prompt: fullPrompt }],
             parameters: { sampleCount: 1, aspectRatio: safeAspect }
           })
-        });
-        const json = await res.json().catch(function () { return {}; });
+        }, 14000);
+
         if (!res.ok) {
-          throw new Error((json.error && json.error.message) || ('HTTP ' + res.status));
+          const imErr = new Error((res.json.error && res.json.error.message) || ('HTTP ' + res.status));
+          imErr.httpStatus = res.status;
+          throw imErr;
         }
-        const pred = json.predictions && json.predictions[0];
+        const pred = res.json.predictions && res.json.predictions[0];
         if (pred && pred.bytesBase64Encoded) {
           const mime = pred.mimeType || 'image/png';
           return {
@@ -1387,6 +1469,9 @@
         }
       } catch (err) {
         lastErr = err;
+        if (err && (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 429)) {
+          throw err;
+        }
       }
     }
 
@@ -1402,9 +1487,9 @@
 
     const size1 = aspect === '1:1' ? '1024x1024' : '1536x1024';
     const sizeDalle = aspect === '1:1' ? '1024x1024' : '1792x1024';
+    // Maksimal 2 percobaan dengan timeout 18 detik & fail-fast pada error auth/kuota
     const attempts = [
       { model: 'gpt-image-1-mini', size: size1, extra: { quality: 'medium' } },
-      { model: 'gpt-image-1', size: size1, extra: { quality: 'medium' } },
       { model: 'dall-e-3', size: sizeDalle, extra: { response_format: 'b64_json', quality: 'standard' } }
     ];
 
@@ -1412,7 +1497,7 @@
     for (let i = 0; i < attempts.length; i++) {
       const a = attempts[i];
       try {
-        const res = await fetch(url, {
+        const res = await fetchJsonWithTimeout(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1424,12 +1509,14 @@
             n: 1,
             size: a.size
           }, a.extra))
-        });
-        const json = await res.json().catch(function () { return {}; });
+        }, 18000);
+
         if (!res.ok) {
-          throw new Error((json.error && json.error.message) || ('HTTP ' + res.status));
+          const oaiErr = new Error((res.json.error && res.json.error.message) || ('HTTP ' + res.status));
+          oaiErr.httpStatus = res.status;
+          throw oaiErr;
         }
-        const item = json.data && json.data[0];
+        const item = res.json.data && res.json.data[0];
         if (item && item.b64_json) {
           return {
             dataUrl: 'data:image/png;base64,' + item.b64_json,
@@ -1446,6 +1533,9 @@
         }
       } catch (err) {
         lastErr = err;
+        if (err && (err.httpStatus === 401 || err.httpStatus === 402 || err.httpStatus === 403 || err.httpStatus === 429)) {
+          throw err;
+        }
       }
     }
     throw lastErr || new Error('Gagal menghasilkan gambar melalui OpenAI Images API.');
@@ -1739,95 +1829,153 @@
   }
 
   // ---------------------- 7. INSPEKTOR & PRE-RENDER TERPADU ----------------------
+  /**
+   * Inspektor super ringan (< 1ms) tanpa memanggil parseMarkdownToBlocks() penuh,
+   * dilengkapi memoisasi agar perpindahan tab / pengetikan dokumen besar 0ms lag.
+   */
   function inspectVisualElementsInMarkdown(rawMd) {
     const text = String(rawMd || '');
-    const blockMathRe = /\$\$[\s\S]+?\$\$/g;
-    const inlineMathRe = /(^|[^\\$])\$(?!\s)([^$\n]{1,140}?)(?<!\s)\$(?!\$)/g;
+    if (!text) {
+      return {
+        charts: 0,
+        svgDiagrams: 0,
+        blockFormulas: 0,
+        inlineFormulas: 0,
+        imagePrompts: 0,
+        cachedImages: 0,
+        images: []
+      };
+    }
+
+    const sig = hashKey(text);
+    if (sig === lastInspectHash && lastInspectResult) {
+      return lastInspectResult;
+    }
 
     let charts = 0;
     let svgDiagrams = 0;
+    let fencedMathBlocks = 0;
     const imageSpecs = [];
 
-    if (AG.exporterCore && typeof AG.exporterCore.parseMarkdownToBlocks === 'function') {
-      const blocks = AG.exporterCore.parseMarkdownToBlocks(text);
-      blocks.forEach(function (b) {
-        if (!b || !b.type) return;
-        if (b.type === 'chart') charts++;
-        else if (b.type === 'svg-diagram') svgDiagrams++;
-        else if (b.type === 'image-prompt' && b.promptText) {
-          const spec = parseImagePromptSpec(b.promptText);
-          imageSpecs.push({
-            raw: b.promptText,
-            spec: spec,
-            cached: Boolean(getCachedIllustration(spec))
-          });
-        }
-      });
-    } else {
-      const chartRe = new RegExp(FENCE + 'chart-json\\b[\\s\\S]*?' + FENCE, 'gi');
-      const svgRe = new RegExp(FENCE + 'svg-diagram\\b[\\s\\S]*?' + FENCE, 'gi');
-      const imgRe = new RegExp(FENCE + 'image-prompt\\b\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi');
-      charts = (text.match(chartRe) || []).length;
-      svgDiagrams = (text.match(svgRe) || []).length;
-      let m;
-      while ((m = imgRe.exec(text)) !== null) {
-        const spec = parseImagePromptSpec(m[1]);
+    const classifyFn = (AG.exporterCore && typeof AG.exporterCore.classifyVisualFence === 'function')
+      ? AG.exporterCore.classifyVisualFence
+      : function (langLower, body) {
+          if (langLower === 'chart-json' || langLower === 'chart' || langLower === 'chartjs') return 'chart';
+          if (langLower === 'svg-diagram' || langLower === 'diagram-svg') return 'svg-diagram';
+          if (langLower === 'image-prompt' || langLower === 'img-prompt' || langLower === 'illustration-prompt') return 'image-prompt';
+          if (langLower === 'math' || langLower === 'latex' || langLower === 'tex') return 'math-block';
+          if ((langLower === '' || langLower === 'svg' || langLower === 'xml' || langLower === 'html') && /<svg[\s>]/i.test(body)) return 'svg-diagram';
+          if ((langLower === 'json' || langLower === '') && /"datasets"\s*:\s*\[/i.test(body)) return 'chart';
+          if ((langLower === 'json' || langLower === '') && /"prompt"\s*:\s*"/i.test(body) && /"(?:caption|style|aspect|judul)"\s*:\s*"/i.test(body)) return 'image-prompt';
+          return null;
+        };
+
+    // Pindai seluruh blok berpagar dalam 1 lintasan regex tunggal
+    const fenceRe = new RegExp(FENCE + '([^\\r\\n`]*)[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*' + FENCE, 'g');
+    const stripped = text.replace(fenceRe, function (_full, rawLang, body) {
+      const langLower = String(rawLang || '').trim().toLowerCase();
+      const kind = classifyFn(langLower, body);
+      if (kind === 'chart') {
+        charts++;
+      } else if (kind === 'svg-diagram') {
+        svgDiagrams++;
+      } else if (kind === 'math-block') {
+        fencedMathBlocks++;
+      } else if (kind === 'image-prompt') {
+        const spec = parseImagePromptSpec(body);
         imageSpecs.push({
-          raw: m[1],
+          raw: body,
           spec: spec,
           cached: Boolean(getCachedIllustration(spec))
         });
       }
-    }
+      return '';
+    });
 
-    return {
+    // Hitung tag <svg> mentah yang ditulis AI di luar pagar backtick
+    const rawSvgMatches = stripped.match(/<svg[\s>][\s\S]*?<\/svg>/gi);
+    if (rawSvgMatches) svgDiagrams += rawSvgMatches.length;
+
+    // Hitung rumus display ($$...$$ dan \[...\]) serta rumus inline ($...$)
+    const blockMathMatches = stripped.match(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g);
+    const inlineMathMatches = stripped.match(/(^|[^\\$])\$(?!\s)([^$\n]{1,140}?)(?<!\s)\$(?!\$)/g);
+
+    const result = {
       charts: charts,
       svgDiagrams: svgDiagrams,
-      blockFormulas: (text.match(blockMathRe) || []).length,
-      inlineFormulas: (text.match(inlineMathRe) || []).length,
+      blockFormulas: fencedMathBlocks + (blockMathMatches ? blockMathMatches.length : 0),
+      inlineFormulas: inlineMathMatches ? inlineMathMatches.length : 0,
       imagePrompts: imageSpecs.length,
       cachedImages: imageSpecs.filter(function (x) { return x.cached; }).length,
       images: imageSpecs
     };
+
+    lastInspectHash = sig;
+    lastInspectResult = result;
+    return result;
   }
 
   /**
-   * Merender seluruh blok visual (LaTeX, Chart.js, SVG, Ilustrasi AI) secara asinkron
-   * dengan jeda event-loop berkala agar Live Preview maupun ekspor DOCX/PDF tetap halus.
+   * Merender blok visual (LaTeX, Chart.js, SVG, Ilustrasi AI) secara asinkron anti-macet:
+   * - Mendukung opts.shouldAbort() untuk membatalkan render lama seketika saat user pindah tahap
+   * - Memberi jeda main thread (yieldToMainThread) setiap 1 blok baru yang dirender agar UI 60 FPS
+   * - Mendukung opts.onProgress(done, total, kind) & opts.maxVisualBlocks
    */
   async function preRenderBlocksForExport(blocks, opts) {
     const o = opts || {};
     const list = Array.isArray(blocks) ? blocks : [];
-    let renderedCount = 0;
-    let autoGeneratedCount = 0;
-    const maxAutoImages = Number(o.maxAutoGenerateImages) || 4;
+    const shouldAbort = typeof o.shouldAbort === 'function' ? o.shouldAbort : null;
+    const onProgress = typeof o.onProgress === 'function' ? o.onProgress : null;
+    const maxVisualBlocks = Number(o.maxVisualBlocks) > 0 ? Number(o.maxVisualBlocks) : Infinity;
+    const maxAutoImages = Number(o.maxAutoGenerateImages) || 3;
 
+    const visualIndices = [];
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       if (!b || !b.type) continue;
+      if (b.type === 'math-block' || b.type === 'chart' || b.type === 'svg-diagram' || b.type === 'image-prompt') {
+        visualIndices.push(i);
+      }
+    }
 
-      const isVisual = b.type === 'math-block' ||
-        b.type === 'chart' ||
-        b.type === 'svg-diagram' ||
-        b.type === 'image-prompt';
-      if (!isVisual) continue;
+    const totalVisual = Math.min(visualIndices.length, maxVisualBlocks);
+    let processedVisual = 0;
+    let cachedBurst = 0;
+    let autoGeneratedCount = 0;
+
+    for (let vi = 0; vi < totalVisual; vi++) {
+      if (shouldAbort && shouldAbort()) break;
+
+      const b = list[visualIndices[vi]];
+      let wasUncachedWork = false;
+
+      if (onProgress) {
+        try { onProgress(processedVisual, totalVisual, b.type); } catch (_) {}
+      }
 
       try {
         if (b.type === 'math-block' && b.tex) {
+          const mKey = hashKey('math|D|19|' + String(b.tex).trim());
+          wasUncachedWork = !memoryAssetCache.has(mKey);
           b.renderedAsset = await renderLatexToPng(b.tex, {
             displayMode: true,
             fontSizePx: 19,
             background: '#ffffff'
           });
         } else if (b.type === 'chart' && b.specText) {
+          const cKey = hashKey('chart|' + String(b.specText));
+          wasUncachedWork = !memoryAssetCache.has(cKey);
           b.renderedAsset = await renderChartJsonToPng(b.specText);
         } else if (b.type === 'svg-diagram' && b.svgText) {
+          const sKey = hashKey('svg|' + String(b.svgText));
+          wasUncachedWork = !memoryAssetCache.has(sKey);
           b.renderedAsset = await renderSvgDiagramToPng(b.svgText);
         } else if (b.type === 'image-prompt' && b.promptText) {
           const cached = getCachedIllustration(b.promptText);
           if (cached) {
             b.renderedAsset = cached;
           } else if (o.autoGenerateMissingImages && autoGeneratedCount < maxAutoImages) {
+            wasUncachedWork = true;
             try {
               b.renderedAsset = await generateAiIllustration(b.promptText);
               autoGeneratedCount++;
@@ -1836,6 +1984,7 @@
               b.renderedAsset = buildImagePlaceholderAsset(b.promptText);
             }
           } else {
+            wasUncachedWork = true;
             b.renderedAsset = buildImagePlaceholderAsset(b.promptText);
           }
         }
@@ -1844,18 +1993,31 @@
         b.renderError = (err && err.message) ? err.message : String(err);
       }
 
-      renderedCount++;
-      if (renderedCount % 3 === 0) {
-        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      processedVisual++;
+      if (shouldAbort && shouldAbort()) break;
+
+      // Selalu beri ruang napas ke main thread setiap selesai merender 1 blok baru (anti-freeze)
+      if (wasUncachedWork) {
+        cachedBurst = 0;
+        await yieldToMainThread();
+      } else {
+        cachedBurst++;
+        if (cachedBurst >= 8) {
+          cachedBurst = 0;
+          await yieldToMainThread();
+        }
       }
     }
 
+    pruneMemoryAssetCache();
     return list;
   }
 
   function clearVisualCache() {
     memoryAssetCache.clear();
     persistentImgCache = {};
+    lastInspectHash = '';
+    lastInspectResult = null;
     try { localStorage.removeItem(IMG_CACHE_STORAGE_KEY); } catch (_) {}
   }
 

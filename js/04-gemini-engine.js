@@ -31,18 +31,65 @@
   const keyCooldownUntil = new Map();
   const keyInFlight = new Map();
   let saveDebounceTimer = null;
+  let hasPendingSave = false;
+
+  /**
+   * Menulis perubahan statistik key & kuota ke LocalStorage secara non-blocking
+   * (memanfaatkan requestIdleCallback bila tersedia agar tidak mengganggu frame UI).
+   */
+  function commitDeferredSaveNow() {
+    if (!hasPendingSave) return;
+    hasPendingSave = false;
+    const runCommit = function () {
+      S.saveLocalDB();
+      syncApiKeyHeaderAndConfig();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(runCommit, { timeout: 1200 });
+    } else {
+      setTimeout(runCommit, 0);
+    }
+  }
 
   /**
    * Menunda penulisan LocalStorage agar beberapa worker paralel tidak memblokir
    * main thread browser saat memperbarui statistik pemakaian key.
+   * Selama state.isGenerating === true, penulisan disk ditahan hingga proses AI tuntas.
    */
-  function scheduleDebouncedSave() {
-    if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+  function scheduleDebouncedSave(forceImmediate) {
+    hasPendingSave = true;
+    if (saveDebounceTimer) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+    }
+
+    if (forceImmediate) {
+      commitDeferredSaveNow();
+      return;
+    }
+
+    const waitMs = state.isGenerating ? 1600 : 400;
     saveDebounceTimer = setTimeout(function () {
       saveDebounceTimer = null;
-      S.saveLocalDB();
-      syncApiKeyHeaderAndConfig();
-    }, 350);
+      // Selama AI masih streaming / Auto-Chain berjalan, tunda lagi agar 0% stutter
+      if (state.isGenerating) {
+        scheduleDebouncedSave(false);
+        return;
+      }
+      commitDeferredSaveNow();
+    }, waitMs);
+  }
+
+  /**
+   * Memaksa penulisan tertunda segera dieksekusi (mis. tepat setelah proses selesai).
+   */
+  function flushPendingSave() {
+    if (!hasPendingSave) return;
+    if (saveDebounceTimer) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+    }
+    commitDeferredSaveNow();
   }
 
   // ---------------------- 1. SANITASI, DETEKSI PROVIDER & KONFIGURASI ----------------------
@@ -392,8 +439,11 @@
       fileWarn.classList.toggle('hidden', !(isFile && hasCorsStrictKey));
     }
 
-    renderSharedApiKeysTable();
-    renderApiKeysTable();
+    // Lewati render ulang tabel Tab 6 saat sedang generate di tab lain agar main thread ringan
+    if (!state.isGenerating || state.currentTab === 'apikeys') {
+      renderSharedApiKeysTable();
+      renderApiKeysTable();
+    }
     if (AG.master && typeof AG.master.updateNavCounters === 'function') {
       AG.master.updateNavCounters();
     }
@@ -2274,11 +2324,20 @@
   function appendAiLog(line) {
     const box = U.$('ai-execution-log');
     if (!box) return;
-    box.classList.remove('hidden');
+    if (box.classList.contains('hidden')) {
+      box.classList.remove('hidden');
+    }
     const now = new Date().toLocaleTimeString('id-ID', { hour12: false });
     const row = document.createElement('div');
     row.textContent = '[' + now + '] ' + line;
     box.appendChild(row);
+
+    // Batasi maksimal 80 baris log DOM agar streaming panjang / Auto-Chain tetap 60 FPS
+    if (box.children && box.children.length > 80) {
+      while (box.children.length > 65) {
+        box.removeChild(box.firstElementChild);
+      }
+    }
     box.scrollTop = box.scrollHeight;
   }
 
@@ -2649,6 +2708,7 @@
     readCurrentAiConfigFromUI: readCurrentAiConfigFromUI,
     toggleTurboMode: toggleTurboMode,
     syncApiKeyHeaderAndConfig: syncApiKeyHeaderAndConfig,
+    flushPendingSave: flushPendingSave,
     renderSharedApiKeysTable: renderSharedApiKeysTable,
     renderApiKeysTable: renderApiKeysTable,
     onNewKeyInputDetect: onNewKeyInputDetect,

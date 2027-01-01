@@ -18,11 +18,11 @@
 
   const SUPABASE_CFG_KEY = 'adminguru_pro_2026_supabase_config_v1';
 
-  // === KONFIGURASI DEFAULT SUPABASE (TANAMKAN DI SINI AGAR SEMUA GURU LANGSUNG TERHUBUNG) ===
+  // === KONFIGURASI DEFAULT SUPABASE (ISI DI SINI AGAR SEMUA HP/BROWSER LANGSUNG SINKRON) ===
   // Aman untuk Project URL & anon/publishable key. JANGAN pernah isi service_role/secret key!
   const DEFAULT_SUPABASE_CONFIG = {
-    url: '',         // Contoh: 'https://abcdefghijkl.supabase.co'
-    anonKey: '',     // Contoh: 'sb_publishable_...' atau 'eyJ...'
+    url: '',         // Tempel Project URL Anda, contoh: 'https://abcdefghijkl.supabase.co'
+    anonKey: '',     // Tempel anon/publishable key Anda, contoh: 'sb_publishable_...' atau 'eyJ...'
     workspaceId: 'main'
   };
 
@@ -34,6 +34,13 @@
   let sbSyncQueued = false;
   let sbLastPullAt = 0;
   let sbAutoPullBound = false;
+  let lastSyncedSnap = {
+    settingsHash: '',
+    teachers: new Map(),
+    students: new Map(),
+    documents: new Map(),
+    sharedKeys: new Map(),
+    usageLogs: new Map()
   };
 
   // ---------------------- 1. HELPER DOM & TEKS ----------------------
@@ -1290,8 +1297,10 @@
       localStorage.setItem(SUPABASE_CFG_KEY, JSON.stringify(testCfg));
       sbConfig = testCfg;
       await pullDBFromSupabase(testCfg);
+      sbLastPullAt = Date.now();
       sbConnected = true;
       state.fbConnected = true;
+      bindAutoPullOnFocus();
       updateServerBadge('cloud', 'Supabase DB');
       closeModal();
       showToast('Berhasil terhubung ke Supabase PostgreSQL (6 tabel terpisah aktif)!', 'success');
@@ -1315,6 +1324,7 @@
     showToast('Menarik pembaruan data terbaru dari Supabase PostgreSQL...', 'info');
     try {
       await pullDBFromSupabase(sbConfig);
+      sbLastPullAt = Date.now();
       closeModal();
       showToast('Data terbaru berhasil disinkronkan dari Supabase!', 'success');
     } catch (err) {

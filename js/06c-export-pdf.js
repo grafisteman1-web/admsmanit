@@ -1235,7 +1235,7 @@
         if (b.level === 1) {
           drawDocumentTitleBanner(ctx, cleanHeading);
         } else if (b.level === 2) {
-          const shouldBreak = /^(MODUL\s+AJAR\s+(?:[2-9]|\d{2,})\b|BAGIAN\s+II\b|PAKET\s+B\b)/i.test(cleanHeading);
+          const shouldBreak = /^(MODUL\s+AJAR\s+(?:[2-9]|\d{2,})\b|LKPD\s+(?:PERTEMUAN\s+)?(?:[2-9]|\d{2,})\b|BAGIAN\s+II\b|PAKET\s+B\b)/i.test(cleanHeading);
           drawSectionAccentHeading(ctx, cleanHeading, {
             fontSize: (isLand ? 9.6 : 10.2) * ctx.fontScale,
             accentRgb: [30, 58, 138],

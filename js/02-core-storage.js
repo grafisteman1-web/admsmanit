@@ -18,22 +18,22 @@
 
   const SUPABASE_CFG_KEY = 'adminguru_pro_2026_supabase_config_v1';
 
+  // === KONFIGURASI DEFAULT SUPABASE (TANAMKAN DI SINI AGAR SEMUA GURU LANGSUNG TERHUBUNG) ===
+  // Aman untuk Project URL & anon/publishable key. JANGAN pernah isi service_role/secret key!
+  const DEFAULT_SUPABASE_CONFIG = {
+    url: '',         // Contoh: 'https://abcdefghijkl.supabase.co'
+    anonKey: '',     // Contoh: 'sb_publishable_...' atau 'eyJ...'
+    workspaceId: 'main'
+  };
+
   // State internal sinkronisasi Supabase PostgreSQL (Opsi B)
   let sbConfig = null; // { url, anonKey, workspaceId }
   let sbConnected = false;
   let sbSyncTimer = null;
   let sbSyncInProgress = false;
   let sbSyncQueued = false;
-
-  // Snapshot hash baris terakhir yang berhasil disinkronkan ke PostgreSQL
-  // agar hanya baris yang berubah/dihapus saja yang dikirim (Anti-Timpa Data)
-  let lastSyncedSnap = {
-    settingsHash: '',
-    teachers: new Map(),
-    students: new Map(),
-    documents: new Map(),
-    sharedKeys: new Map(),
-    usageLogs: new Map()
+  let sbLastPullAt = 0;
+  let sbAutoPullBound = false;
   };
 
   // ---------------------- 1. HELPER DOM & TEKS ----------------------
@@ -619,14 +619,24 @@
         }
       }
       const raw = localStorage.getItem(SUPABASE_CFG_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.url || !parsed.anonKey) return null;
-      return {
-        url: normalizeSupabaseBaseUrl(parsed.url),
-        anonKey: String(parsed.anonKey).trim(),
-        workspaceId: String(parsed.workspaceId || 'main').trim() || 'main'
-      };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.url && parsed.anonKey) {
+          return {
+            url: normalizeSupabaseBaseUrl(parsed.url),
+            anonKey: String(parsed.anonKey).trim(),
+            workspaceId: String(parsed.workspaceId || 'main').trim() || 'main'
+          };
+        }
+      }
+      if (DEFAULT_SUPABASE_CONFIG.url && DEFAULT_SUPABASE_CONFIG.anonKey) {
+        return {
+          url: normalizeSupabaseBaseUrl(DEFAULT_SUPABASE_CONFIG.url),
+          anonKey: String(DEFAULT_SUPABASE_CONFIG.anonKey).trim(),
+          workspaceId: String(DEFAULT_SUPABASE_CONFIG.workspaceId || 'main').trim() || 'main'
+        };
+      }
+      return null;
     } catch (_) {
       return null;
     }
@@ -1166,6 +1176,29 @@
     }, 650);
   }
 
+  /**
+   * Auto-pull real-time ringan: menarik data terbaru dari Supabase setiap kali guru
+   * kembali membuka tab browser (dengan jeda cooldown 20 detik agar hemat kuota).
+   */
+  function bindAutoPullOnFocus() {
+    if (sbAutoPullBound) return;
+    sbAutoPullBound = true;
+
+    const maybeAutoPull = function () {
+      if (!sbConnected || !sbConfig || sbSyncInProgress || state.isGenerating) return;
+      if (Date.now() - sbLastPullAt < 20000) return;
+      sbLastPullAt = Date.now();
+      pullDBFromSupabase(sbConfig).catch(function (err) {
+        console.warn('[Supabase Auto-Pull] Dilewati sementara:', err);
+      });
+    };
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') maybeAutoPull();
+    });
+    window.addEventListener('focus', maybeAutoPull);
+  }
+
   async function initSupabaseIfConfigured() {
     const cfg = readSavedSupabaseConfig();
     if (!cfg) {
@@ -1179,8 +1212,10 @@
     sbConfig = cfg;
     try {
       await pullDBFromSupabase(cfg);
+      sbLastPullAt = Date.now();
       sbConnected = true;
       state.fbConnected = true;
+      bindAutoPullOnFocus();
       updateServerBadge('cloud', 'Supabase DB');
       return true;
     } catch (err) {

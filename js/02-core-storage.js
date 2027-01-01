@@ -612,7 +612,7 @@
           : window.__supabase_config;
         if (w && w.url && w.anonKey) {
           return {
-            url: String(w.url).trim().replace(/\/+$/, ''),
+            url: normalizeSupabaseBaseUrl(w.url),
             anonKey: String(w.anonKey).trim(),
             workspaceId: String(w.workspaceId || 'main').trim() || 'main'
           };
@@ -623,13 +623,21 @@
       const parsed = JSON.parse(raw);
       if (!parsed || !parsed.url || !parsed.anonKey) return null;
       return {
-        url: String(parsed.url).trim().replace(/\/+$/, ''),
+        url: normalizeSupabaseBaseUrl(parsed.url),
         anonKey: String(parsed.anonKey).trim(),
         workspaceId: String(parsed.workspaceId || 'main').trim() || 'main'
       };
     } catch (_) {
       return null;
     }
+  }
+
+  function normalizeSupabaseBaseUrl(rawUrl) {
+    return String(rawUrl || '')
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/rest\/v1(?:\/.*)?$/i, '')
+      .replace(/\/+$/, '');
   }
 
   function fastHashStr(str) {
@@ -652,7 +660,10 @@
 
   async function sbFetch(cfg, table, queryString, opts) {
     const o = opts || {};
-    const url = cfg.url + '/rest/v1/' + encodeURIComponent(table) + (queryString ? ('?' + queryString) : '');
+    const baseUrl = normalizeSupabaseBaseUrl(cfg && cfg.url);
+    const cleanTable = String(table || '').replace(/[^a-zA-Z0-9_]/g, '');
+    const cleanQuery = String(queryString || '').replace(/^\?+/, '');
+    const url = baseUrl + '/rest/v1/' + cleanTable + (cleanQuery ? ('?' + cleanQuery) : '');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(function () { try { controller.abort(); } catch (_) {} }, o.timeoutMs || 18000) : null;
 
@@ -890,10 +901,10 @@
     for (let i = 0; i < ids.length; i += chunkSize) {
       const slice = ids.slice(i, i + chunkSize);
       const inList = slice.map(function (id) {
-        return '"' + String(id).replace(/"/g, '') + '"';
+        return '"' + String(id).replace(/[^a-zA-Z0-9_\-]/g, '') + '"';
       }).join(',');
-      let q = encodeURIComponent(idCol) + '=in.(' + encodeURIComponent(inList) + ')';
-      if (wsId) q += '&workspace_id=eq.' + encodeURIComponent(wsId);
+      let q = String(idCol || 'id').replace(/[^a-zA-Z0-9_]/g, '') + '=in.(' + inList + ')';
+      if (wsId) q += '&workspace_id=eq.' + encodeURIComponent(String(wsId).replace(/[^a-zA-Z0-9_\-]/g, ''));
       await sbFetch(cfg, table, q, {
         method: 'DELETE',
         headers: { Prefer: 'return=minimal' }
@@ -908,7 +919,7 @@
   async function pullDBFromSupabase(cfgOverride) {
     const cfg = cfgOverride || sbConfig;
     if (!cfg || !cfg.url || !cfg.anonKey) return false;
-    const wsId = cfg.workspaceId || 'main';
+    const wsId = String(cfg.workspaceId || 'main').replace(/[^a-zA-Z0-9_\-]/g, '') || 'main';
     const eqWs = 'workspace_id=eq.' + encodeURIComponent(wsId);
 
     const results = await Promise.all([
@@ -1217,7 +1228,7 @@
   }
 
   async function saveSupabaseConfig() {
-    const url = ($('sb-url-input') ? $('sb-url-input').value : '').trim().replace(/\/+$/, '');
+    const url = normalizeSupabaseBaseUrl($('sb-url-input') ? $('sb-url-input').value : '');
     const anonKey = ($('sb-anon-input') ? $('sb-anon-input').value : '').trim();
     const workspaceId = (($('sb-workspace-input') ? $('sb-workspace-input').value : '').trim() || 'main')
       .replace(/[^a-zA-Z0-9_\-]/g, '');

@@ -873,7 +873,7 @@
             borderBottom: '0F172A', borderBottomSz: 12, spaceBefore: 80, spaceAfter: 100, keepNext: true
           });
         } else if (b.level === 2) {
-          const shouldBreak = /^(MODUL\s+AJAR\s+(?:[2-9]|\d{2,})\b|BAGIAN\s+II\b|PAKET\s+B\b)/i.test(cleanHeading);
+          const shouldBreak = /^(MODUL\s+AJAR\s+(?:[2-9]|\d{2,})\b|LKPD\s+(?:PERTEMUAN\s+)?(?:[2-9]|\d{2,})\b|BAGIAN\s+II\b|PAKET\s+B\b)/i.test(cleanHeading);
           xml += buildParagraphXml(cleanHeading, {
             bold: true, sizeHalfPt: Math.round(21 * fScale), color: '0F172A',
             borderLeft: '1E3A8A', fill: 'EEF2FF',

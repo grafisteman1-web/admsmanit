@@ -143,6 +143,9 @@
             customNotes: ''
           };
     }
+    if (!state.stageDesignPrefs.lkpdScope) state.stageDesignPrefs.lkpdScope = 'MATCH_MODUL';
+    if (!state.stageDesignPrefs.lkpdDepth) state.stageDesignPrefs.lkpdDepth = 'seimbang';
+    if (!state.stageDesignPrefs.lkpdModulFilter) state.stageDesignPrefs.lkpdModulFilter = 'ALL';
     return state.stageDesignPrefs;
   }
 
@@ -317,7 +320,7 @@
   function updateDesignPref(key, value) {
     const prefs = ensureDesignPrefs();
     prefs[key] = value;
-    if (key === 'modulScope' || key === 'modulDepth' || key === 'learningModel') {
+    if (['modulScope', 'modulDepth', 'learningModel', 'lkpdScope', 'lkpdDepth', 'lkpdModulFilter'].includes(key)) {
       renderStageDynamicInputs(state.currentStageId);
     }
   }
@@ -396,17 +399,69 @@
           '</div>' +
         '</div>';
     } else if (stageId === 'lkpd') {
+      const lkpdPlan = extractMeetingsForLkpd(prefs.lkpdScope || 'MATCH_MODUL', prefs.lkpdModulFilter || 'ALL');
+      const scopeVal = prefs.lkpdScope || 'MATCH_MODUL';
+      const depthVal = prefs.lkpdDepth || 'seimbang';
+      const modFilterVal = prefs.lkpdModulFilter || 'ALL';
+      const samplePreview = lkpdPlan.meetings.slice(0, 5).map(function (m) {
+        return '• P' + m.globalNum + ' (' + U.escapeHtml(m.modulKode) + '): ' + U.escapeHtml(m.meetFocus.slice(0, 58));
+      }).join('<br>') + (lkpdPlan.meetings.length > 5 ? ('<br>• ...dan ' + (lkpdPlan.meetings.length - 5) + ' pertemuan lainnya') : '');
+
       html +=
-        '<div class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">' +
-          '<div class="text-[11px] font-bold text-slate-800">Pengaturan LKPD Kontekstual</div>' +
+        '<div class="p-3 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-2.5">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<span class="text-[11px] font-bold text-indigo-950">Pengaturan LKPD Multi-Pertemuan</span>' +
+            '<span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-white text-indigo-700 border border-indigo-200">' +
+              (scopeVal === 'SINGLE' ? '1 LKPD Fokus' : (lkpdPlan.meetings.length + ' Pertemuan (' + lkpdPlan.sourceLabel + ')')) +
+            '</span>' +
+          '</div>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
+            '<div>' +
+              '<label class="block text-[10px] font-semibold text-slate-700 mb-1">Cakupan Jumlah LKPD</label>' +
+              '<select onchange="updateDesignPref(\'lkpdScope\', this.value)" class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
+                '<option value="MATCH_MODUL" ' + (scopeVal === 'MATCH_MODUL' ? 'selected' : '') + '>Ikuti Semua Pertemuan di Modul Ajar</option>' +
+                '<option value="SEM1" ' + (scopeVal === 'SEM1' ? 'selected' : '') + '>Semua Pertemuan Semester 1</option>' +
+                '<option value="SEM2" ' + (scopeVal === 'SEM2' ? 'selected' : '') + '>Semua Pertemuan Semester 2</option>' +
+                '<option value="SINGLE" ' + (scopeVal === 'SINGLE' ? 'selected' : '') + '>1 LKPD Fokus Saja (Tercepat)</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label class="block text-[10px] font-semibold text-slate-700 mb-1">Kelengkapan &amp; Batch AI</label>' +
+              '<select onchange="updateDesignPref(\'lkpdDepth\', this.value)" class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
+                '<option value="seimbang" ' + (depthVal === 'seimbang' ? 'selected' : '') + '>Lengkap Seimbang (2 LKPD/Call • Direkomendasikan)</option>' +
+                '<option value="lengkap" ' + (depthVal === 'lengkap' ? 'selected' : '') + '>Super Detail (1 LKPD/Call • Paling Panjang)</option>' +
+                '<option value="ringkas" ' + (depthVal === 'ringkas' ? 'selected' : '') + '>Ringkas Padat (3 LKPD/Call • Cepat)</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          (scopeVal !== 'SINGLE' && lkpdPlan.modules.length > 1
+            ? '<div>' +
+                '<label class="block text-[10px] font-semibold text-slate-700 mb-1">Filter Modul Ajar Sumber</label>' +
+                '<select onchange="updateDesignPref(\'lkpdModulFilter\', this.value)" class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
+                  '<option value="ALL" ' + (modFilterVal === 'ALL' ? 'selected' : '') + '>Semua Modul (' + lkpdPlan.totalAllMeetings + ' Pertemuan)</option>' +
+                  lkpdPlan.modules.map(function (mod) {
+                    const key = 'MOD_' + mod.modulNum;
+                    return '<option value="' + key + '" ' + (modFilterVal === key ? 'selected' : '') + '>' +
+                      'Modul ' + mod.modulNum + ' (' + U.escapeHtml(mod.kode) + '): ' + U.escapeHtml(mod.topic.slice(0, 42)) + ' — ' + mod.meetCount + ' Pert' +
+                    '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>'
+            : '') +
           '<div>' +
-            '<label class="block text-[10px] font-semibold text-slate-600 mb-1">Gaya Aktivitas LKPD</label>' +
+            '<label class="block text-[10px] font-semibold text-slate-700 mb-1">Gaya Aktivitas LKPD</label>' +
             '<select onchange="updateDesignPref(\'lkpdStyle\', this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">' +
               ['Misi Eksplorasi & Tabel Kerja', 'Praktikum / Investigasi Ilmiah', 'Studi Kasus HOTS & Kolaborasi', 'Proyek Mini Kreatif (PjBL)'].map(function (opt) {
                 return '<option value="' + U.escapeHtml(opt) + '" ' + (prefs.lkpdStyle === opt ? 'selected' : '') + '>' + U.escapeHtml(opt) + '</option>';
               }).join('') +
             '</select>' +
           '</div>' +
+          (scopeVal !== 'SINGLE' && lkpdPlan.meetings.length > 0
+            ? '<div class="bg-white/90 border border-indigo-200 rounded-md p-2 text-[10px] text-slate-700 space-y-0.5">' +
+                '<div class="font-bold text-indigo-800">Rencana ' + lkpdPlan.meetings.length + ' LKPD Siap Cetak (1 Halaman Baru / LKPD):</div>' +
+                '<div class="leading-relaxed text-slate-600">' + samplePreview + '</div>' +
+              '</div>'
+            : '') +
         '</div>';
     } else if (stageId === 'quiz') {
       html +=
@@ -633,6 +688,224 @@
     return filtered.slice(0, 12);
   }
 
+  /**
+   * Mengekstrak daftar seluruh Pertemuan dari Modul Ajar (Tahap 6) agar Tahap 7 (LKPD)
+   * otomatis membuat 1 LKPD utuh untuk SETIAP pertemuan di Modul Ajar.
+   * Jika Modul Ajar belum dibuat, otomatis fallback menghitung pertemuan dari Silabus/ATP/Kalender.
+   */
+  function extractMeetingsForLkpd(scopeMode, modulFilter) {
+    const scope = scopeMode || 'MATCH_MODUL';
+    const filterKey = modulFilter || 'ALL';
+    const prefs = ensureDesignPrefs();
+    const cal = (AG.master && AG.master.computeCalendarStats)
+      ? AG.master.computeCalendarStats()
+      : { jpPerWeek: 4, meetPerWeek: 2, jpMinutes: 40 };
+    const jpPerMeet = Math.max(1, Math.round((cal.jpPerWeek || 4) / Math.max(1, cal.meetPerWeek || 2)));
+    const modulText = String(state.stageDrafts.modul || '').trim();
+
+    const modules = [];
+    let allMeetings = [];
+    let sourceLabel = 'Modul Ajar';
+
+    const defaultMeetStages = [
+      'Orientasi Masalah, Eksplorasi Konsep & Pemahaman Awal',
+      'Penyelidikan Terbimbing, Pengolahan Data & Aplikasi Konsep',
+      'Pengembangan Karya, Pemecahan Masalah HOTS & Presentasi',
+      'Evaluasi, Sintesis Proyek & Refleksi Mendalam'
+    ];
+
+    if (modulText.length > 150) {
+      const lines = modulText.split(/\r?\n/);
+      const modStarts = [];
+      let inFence = false;
+
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i].trim();
+        if (ln.startsWith(FENCE)) {
+          inFence = !inFence;
+          continue;
+        }
+        if (inFence) continue;
+        if (/^##\s+(?:MODUL\s+AJAR|UNIT\s+\d|BAB\s+\d|TP\s+\d)/i.test(ln)) {
+          modStarts.push({ lineIdx: i, heading: ln.replace(/^##\s+/, '').replace(/\*\*/g, '').trim() });
+        }
+      }
+
+      const rawModuleChunks = [];
+      if (modStarts.length >= 1) {
+        for (let m = 0; m < modStarts.length; m++) {
+          const sIdx = modStarts[m].lineIdx;
+          const eIdx = (m + 1 < modStarts.length) ? modStarts[m + 1].lineIdx : lines.length;
+          rawModuleChunks.push({
+            heading: modStarts[m].heading,
+            text: lines.slice(sIdx, eIdx).join('\n').trim()
+          });
+        }
+      } else {
+        const firstH = (modulText.match(/^#{1,2}\s+(.+)$/m) || [])[1] || (prefs.topic || 'Modul Ajar Aktif');
+        rawModuleChunks.push({ heading: firstH.replace(/\*\*/g, '').trim(), text: modulText });
+      }
+
+      let globalCounter = 1;
+
+      rawModuleChunks.forEach(function (chunk, cIdx) {
+        const numMatch = chunk.heading.match(/MODUL\s+AJAR\s*(\d+)/i);
+        const modulNum = numMatch ? Number(numMatch[1]) : (cIdx + 1);
+        const kodeMatch = (chunk.heading + '\n' + chunk.text.slice(0, 800)).match(/\b((?:TP|BAB|UNIT|KD)\s*\d+(?:\.\d+)?)\b/i);
+        const isSem2 = /semester\s*(?:2|ii\b|genap)|\bTP\s*2\./i.test(chunk.heading + '\n' + chunk.text.slice(0, 900));
+        const sem = isSem2 ? 2 : 1;
+        const kode = kodeMatch ? kodeMatch[1].replace(/\s+/g, ' ').toUpperCase() : ('TP ' + sem + '.' + modulNum);
+        const topicClean = chunk.heading
+          .replace(/^MODUL\s+AJAR\s*\d*\s*[:\-–—]?\s*/i, '')
+          .replace(/^(?:TP|BAB|UNIT|KD)\s*\d+(?:\.\d+)?\s*[:\-–—]?\s*/i, '')
+          .trim() || chunk.heading;
+
+        // Pindai penanda eksplisit Pertemuan 1, Pertemuan 2, ... di dalam Modul Ajar ini
+        const cLines = chunk.text.split(/\r?\n/);
+        const foundMeetsMap = new Map();
+        let inChunkFence = false;
+
+        for (let li = 0; li < cLines.length; li++) {
+          const t = cLines[li].trim();
+          if (t.startsWith(FENCE)) {
+            inChunkFence = !inChunkFence;
+            continue;
+          }
+          if (inChunkFence) continue;
+
+          const mHead = t.match(/^(?:#{3,6}\s*|\*{2}\s*|\|\s*\*{0,2})Pertemuan(?:\s+ke-?)?\s*(\d{1,2})\b(?:\s*\([^)]*\))?(?:\s*[:\-–—|]\s*([^|*\n]+))?/i);
+          if (mHead) {
+            const pNum = Number(mHead[1]);
+            if (pNum >= 1 && pNum <= 12 && !foundMeetsMap.has(pNum)) {
+              const focusRaw = (mHead[2] || '').replace(/\*\*/g, '').replace(/\|.*$/, '').trim();
+              foundMeetsMap.set(pNum, {
+                meetInModul: pNum,
+                lineIdx: li,
+                focus: focusRaw || (topicClean + ' — Bagian ' + pNum)
+              });
+            }
+          }
+        }
+
+        const modIntroExcerpt = chunk.text.slice(0, 1100);
+        const modMeetings = [];
+
+        if (foundMeetsMap.size > 0) {
+          const sortedMeets = Array.from(foundMeetsMap.values()).sort(function (a, b) {
+            return a.meetInModul - b.meetInModul;
+          });
+          sortedMeets.forEach(function (fm, idx) {
+            const nextLineIdx = (idx + 1 < sortedMeets.length)
+              ? sortedMeets[idx + 1].lineIdx
+              : Math.min(cLines.length, fm.lineIdx + 42);
+            const meetSlice = cLines.slice(fm.lineIdx, Math.min(nextLineIdx, fm.lineIdx + 42)).join('\n').trim();
+            modMeetings.push({
+              globalNum: globalCounter++,
+              modulNum: modulNum,
+              modulKode: kode,
+              modulTitle: topicClean,
+              sem: sem,
+              meetInModul: fm.meetInModul,
+              totalMeetsInModul: sortedMeets.length,
+              meetFocus: fm.focus,
+              jp: jpPerMeet,
+              contextExcerpt: (modIntroExcerpt + '\n\n[FOKUS SKENARIO PERTEMUAN ' + fm.meetInModul + ']:\n' + meetSlice).slice(0, 2200)
+            });
+          });
+        } else {
+          // Jika tidak ada sub-heading Pertemuan 1/2, baca jumlah pertemuan dari Alokasi Waktu modul
+          const headerPart = chunk.text.slice(0, 1400);
+          const meetCountMatch = headerPart.match(/(?:~?\s*)(\d{1,2})\s*Pertemuan/i);
+          const jpMatch = headerPart.match(/\b(\d{1,2})\s*JP\b/i);
+          let count = 0;
+          if (meetCountMatch) count = Number(meetCountMatch[1]);
+          else if (jpMatch) count = Math.round(Number(jpMatch[1]) / jpPerMeet);
+          else count = rawModuleChunks.length === 1 ? (Number(prefs.meets) || 2) : 2;
+          count = Math.max(1, Math.min(8, count || 2));
+
+          for (let p = 1; p <= count; p++) {
+            const stageFocus = defaultMeetStages[(p - 1) % defaultMeetStages.length];
+            modMeetings.push({
+              globalNum: globalCounter++,
+              modulNum: modulNum,
+              modulKode: kode,
+              modulTitle: topicClean,
+              sem: sem,
+              meetInModul: p,
+              totalMeetsInModul: count,
+              meetFocus: topicClean + ' (' + stageFocus + ')',
+              jp: jpPerMeet,
+              contextExcerpt: chunk.text.slice(0, 2000)
+            });
+          }
+        }
+
+        modules.push({
+          modulNum: modulNum,
+          kode: kode,
+          topic: topicClean,
+          sem: sem,
+          meetCount: modMeetings.length
+        });
+        allMeetings = allMeetings.concat(modMeetings);
+      });
+    } else {
+      // Fallback bila Tahap 6 (Modul Ajar) belum dibuat: hitung pertemuan dari Silabus/ATP/Kalender
+      sourceLabel = state.stageDrafts.silabus ? 'Silabus' : 'Kalender/ATP';
+      const units = extractSyllabusUnitsForModul(scope === 'SEM1' || scope === 'SEM2' ? scope : 'FULL_YEAR');
+      let globalCounter = 1;
+
+      units.forEach(function (u, idx) {
+        const modulNum = idx + 1;
+        const count = Math.max(1, Math.min(4, Math.round((u.jp || (jpPerMeet * 2)) / jpPerMeet)));
+        modules.push({
+          modulNum: modulNum,
+          kode: u.kode,
+          topic: u.materi,
+          sem: u.sem,
+          meetCount: count
+        });
+        for (let p = 1; p <= count; p++) {
+          const stageFocus = defaultMeetStages[(p - 1) % defaultMeetStages.length];
+          allMeetings.push({
+            globalNum: globalCounter++,
+            modulNum: modulNum,
+            modulKode: u.kode,
+            modulTitle: u.materi,
+            sem: u.sem,
+            meetInModul: p,
+            totalMeetsInModul: count,
+            meetFocus: u.materi + ' (' + stageFocus + ')',
+            jp: jpPerMeet,
+            contextExcerpt: 'Kode TP: ' + u.kode + ' | Materi: ' + u.materi + ' | Tujuan Pembelajaran: ' + u.tp + ' | Alokasi Total Unit: ' + u.jp + ' JP (' + count + ' Pertemuan).'
+          });
+        }
+      });
+    }
+
+    let filtered = allMeetings.slice();
+    if (scope === 'SEM1') filtered = filtered.filter(function (m) { return m.sem === 1; });
+    else if (scope === 'SEM2') filtered = filtered.filter(function (m) { return m.sem === 2; });
+
+    if (filterKey && filterKey !== 'ALL' && filterKey.indexOf('MOD_') === 0) {
+      const targetModNum = Number(filterKey.slice(4));
+      if (targetModNum > 0) {
+        filtered = filtered.filter(function (m) { return m.modulNum === targetModNum; });
+      }
+    }
+
+    if (!filtered.length && allMeetings.length) {
+      filtered = allMeetings.slice(0, 6);
+    }
+
+    return {
+      sourceLabel: sourceLabel,
+      modules: modules,
+      totalAllMeetings: allMeetings.length,
+      meetings: filtered.slice(0, 36)
+    };
+  }
+
   // ---------------------- 6. PROMPT BUILDER TERPADU 9 TAHAP ----------------------
   function buildVisualInstructionsSnippet(stageId, prefs) {
     if (!['modul', 'lkpd', 'quiz', 'asas'].includes(stageId)) return '';
@@ -715,7 +988,13 @@
     const teachDaysTxt = (cal.teachingDays || [1, 3]).map(function (d) { return dayNames[d] || d; }).join(', ');
 
     const isTurbo = Boolean(user.aiConfig && user.aiConfig.turboMode !== false);
-    const disableTurboForFullModul = stageId === 'modul' && prefs.modulDepth !== 'ringkas';
+    const disableTurboForDetailed =
+      (stageId === 'modul' && prefs.modulDepth !== 'ringkas') ||
+      (stageId === 'lkpd' && prefs.lkpdDepth !== 'ringkas');
+    const turboNote = (isTurbo && !disableTurboForDetailed)
+      ? 'Gaya penulisan: PADAT, TAJAM, TERSTRUKTUR (langsung ke isi operasional tanpa basa-basi pembuka/penutup).'
+      : 'Gaya penulisan: LENGKAP PROFESIONAL, OPERASIONAL, MENDALAM, siap cetak & langsung dibagikan ke siswa serta siap supervisi Kepala Sekolah.';
+
     const turboNote = (isTurbo && !disableTurboForFullModul)
       ? 'Gaya penulisan: PADAT, TAJAM, TERSTRUKTUR (langsung ke isi operasional tanpa basa-basi pembuka/penutup).'
       : 'Gaya penulisan: LENGKAP PROFESIONAL, OPERASIONAL, MENDALAM, siap supervisi Kepala Sekolah & Pengawas.';
@@ -836,45 +1115,45 @@
           const jpPerMeet = Math.max(1, Math.round(cal.jpPerWeek / Math.max(1, cal.meetPerWeek)));
           scopeDirective =
             'SUSUN 1 MODUL AJAR LENGKAP PROFESIONAL:\n' +
-            '- Topik Fokus: **' + singleTopic + '**\n' +
-            '- Alokasi Waktu: ' + singleMeets + ' Pertemuan (' + (singleMeets * jpPerMeet) + ' JP × ' + cal.jpMinutes + ' menit)\n' +
-            'Awali dengan `# MODUL AJAR PEMBELAJARAN MENDALAM (TA ' + activeYear + ')` lalu `## MODUL AJAR 1: ' + singleTopic + '`.\n';
+      case 'lkpd': {
+        const batchMeetings = Array.isArray(opts.batchMeetings) && opts.batchMeetings.length ? opts.batchMeetings : null;
+        const totalLkpdAll = Number(opts.totalMeetings) || (batchMeetings ? batchMeetings.length : 1);
+
+        if (batchMeetings) {
+          const meetingSpecs = batchMeetings.map(function (m) {
+            return '--- TARGET LKPD PERTEMUAN ' + m.globalNum + ' (dari ' + totalLkpdAll + ') ---\n' +
+              '• Heading Wajib: `## LKPD PERTEMUAN ' + m.globalNum + ': ' + m.modulKode + ' — ' + m.modulTitle + ' (Pertemuan ke-' + m.meetInModul + '/' + m.totalMeetsInModul + ')`\n' +
+              '• Semester: ' + m.sem + ' | Alokasi: ' + m.jp + ' JP × ' + cal.jpMinutes + ' menit | Fokus Pertemuan: ' + m.meetFocus + '\n' +
+              '• Cuplikan Konteks Modul Ajar:\n' + m.contextExcerpt;
+          }).join('\n\n');
+
+          return headerContext +
+            '=== TUGAS TAHAP 7: KOMPILASI LKPD MULTI-PERTEMUAN SIAP CETAK (TA ' + activeYear + ') ===\n' +
+            'Gaya Aktivitas Pilihan Guru: **' + (prefs.lkpdStyle || 'Misi Eksplorasi & Tabel Kerja') + '**\n' +
+            'Model Belajar Acuan: **' + (prefs.learningModel || 'Deep Learning (PBL)') + '**\n\n' +
+            'WAJIB susun **' + batchMeetings.length + ' LKPD LENGKAP & TERPISAH** (masing-masing berdiri sendiri dan siap difotokopi per pertemuan, JANGAN digabung atau diringkas jadi 1 LKPD):\n\n' +
+            meetingSpecs + '\n\n' +
+            'STRUKTUR WAJIB UNTUK SETIAP 1 LKPD PERTEMUAN (JANGAN ADA BAGIAN YANG DILEWATI):\n' +
+            '### A. Identitas Peserta Didik & Tujuan Pertemuan (Tabel isian: Nama/Anggota Kelompok, Kelas, Tanggal, Kode TP, Tujuan Pembelajaran Pertemuan, Alokasi Waktu).\n' +
+            '### B. Stimulus Dunia Nyata & Masalah Pemantik (WAJIB gunakan kotak `> **STIMULUS:** ...` berisi wacana/kasus/data kontekstual Indonesia sesuai materi pertemuan + 2–3 pertanyaan pemantik awal).\n' +
+            '### C. Misi Eksplorasi & Lembar Kerja Isian Siswa (langkah kerja operasional bernomor mengikuti sintaks pertemuan di Modul Ajar + **Tabel Kerja / Pengamatan / Analisis kosong siap diisi siswa** minimal 4–6 baris bermakna).\n' +
+            '### D. Aktivitas Pemahaman, Tantangan HOTS & Diferensiasi 3 Level (minimal 3–5 soal/tugas operasional bertingkat: **Level 1 Perlu Bimbingan**, **Level 2 Cakap**, dan **Level 3 Mahir/Pengayaan**, lengkap dengan ruang jawab).\n' +
+            '### E. Refleksi Diri Siswa & Rubrik Penilaian Guru (Skala 1–4) (2–3 pertanyaan refleksi siswa + tabel rubrik penilaian guru 4 skala).\n' +
+            visualSnippet;
         }
 
         return headerContext +
-          '=== REFERENSI SILABUS ===\n' + compactContextDraft(state.stageDrafts.silabus || state.stageDrafts.atp, 2400) + '\n\n' +
-          '=== TUGAS TAHAP 6: MODUL AJAR PROFESIONAL LENGKAP (8 KOMPONEN BAKU A–H & SINTAKS RESMI) ===\n' +
-          scopeDirective + '\n' +
-          'MODEL PEMBELAJARAN TERPILIH: **' + syntaxSpec.title + '**\n' +
-          'SINTAKS WAJIB MUNCUL BERURUTAN DI TABEL KEGIATAN INTI:\n' + syntaxChecklist + '\n\n' +
-          'STRUKTUR 8 KOMPONEN WAJIB PER MODUL AJAR (JANGAN ADA YANG DILEWATI):\n' +
-          '### A. Informasi Umum & Identitas Modul (Tabel 2 kolom: Penyusun, Sekolah, TA ' + activeYear + ', Jenjang/Kelas/Fase, Kode TP, Topik, Alokasi JP & Pertemuan, Target Murid, Sarana/Prasarana).\n' +
-          '### B. Identifikasi Kesiapan Murid & Pemetaan Diferensiasi (' + (prefs.diffStrategy || 'Konten, Proses & Produk') + '): Kompetensi Prasyarat, 3 Pertanyaan Diagnostik Awal, dan TABEL Diferensiasi 3 Kelompok (Perlu Bimbingan, Cakap, Mahir).\n' +
-          '### C. Desain Pembelajaran Mendalam & 8 Dimensi Profil Lulusan: CP & TP terukur, KKTP, Pemahaman Bermakna, 2–3 Pertanyaan Pemantik HOTS, Tabel 8 Dimensi Profil Lulusan, serta 4 Pilar Deep Learning (Praktik Pedagogis, Kemitraan, Lingkungan, Pemanfaatan Digital).\n' +
-          '### D. Langkah-Langkah Pembelajaran Rinci Berbasis Sintaks Model (WAJIB TABEL 4 KOLOM PER PERTEMUAN):\n' +
-          '   | Tahap & Waktu | Fase Sintaks Model | Uraian Aktivitas Operasional Guru & Peserta Didik | Pengalaman & Prinsip Deep Learning |\n' +
-          '   - Pendahuluan (Orientasi, Apersepsi, Pertanyaan Pemantik' + (prefs.includeIceBreaking !== false ? ', Ice Breaking' : '') + ')\n' +
-          '   - Kegiatan Inti: WAJIB menampilkan SELURUH fase sintaks di atas secara berurutan dengan instruksi konkret guru & murid + penerapan diferensiasi 3 level.\n' +
-          '   - Penutup: Simpulan bersama, Exit Ticket, Refleksi, Tindak Lanjut.\n' +
-          '### E. Asesmen Autentik & Rubrik KKTP 4 Skala: Instrumen Observasi Profil Lulusan, Rubrik Kinerja 4 Skala (1=Perlu Bimbingan, 2=Cukup, 3=Baik, 4=Sangat Baik)' + (prefs.includeRubric !== false ? ' dalam tabel rapi' : '') + ', serta 3 Soal Sumatif Mini + Kunci & Interval KKTP.\n' +
-          '### F. Program Remedial & Pengayaan (operasional dan terarah).\n' +
-          '### G. Refleksi Peserta Didik (3 pertanyaan) & Refleksi Pendidik (3 pertanyaan).\n' +
-          '### H. Lampiran Ringkasan Materi Esensial, Glosarium (5 istilah) & Daftar Pustaka Kemendikdasmen.\n' +
-          visualSnippet;
-      }
-
-      case 'lkpd':
-        return headerContext +
-          '=== REFERENSI MODUL AJAR ===\n' + compactContextDraft(state.stageDrafts.modul || state.stageDrafts.silabus, 3000) + '\n\n' +
-          '=== TUGAS TAHAP 7: LEMBAR KERJA PESERTA DIDIK (LKPD) KONTEKSTUAL ===\n' +
+          '=== REFERENSI MODUL AJAR ===\n' + compactContextDraft(state.stageDrafts.modul || state.stageDrafts.silabus, 4200) + '\n\n' +
+          '=== TUGAS TAHAP 7: LEMBAR KERJA PESERTA DIDIK (LKPD) KONTEKSTUAL LENGKAP ===\n' +
           'Gaya Aktivitas: **' + (prefs.lkpdStyle || 'Misi Eksplorasi & Tabel Kerja') + '**\n' +
-          'Buat dokumen `# LEMBAR KERJA PESERTA DIDIK (LKPD) — TA ' + activeYear + '` siap cetak untuk siswa mencakup:\n' +
-          '1. `## A. Identitas Siswa / Kelompok & Petunjuk Kerja` (tabel isian Nama, Kelas, Kelompok, Tanggal, Tujuan Belajar).\n' +
-          '2. `## B. Pemantik Dunia Nyata` (gunakan kotak `> **STIMULUS:** ...` yang kontekstual & dekat dengan kehidupan siswa Indonesia).\n' +
-          '3. `## C. Misi Eksplorasi & Tabel Kerja Isian Siswa` (langkah kerja terurut + tabel pengamatan/analisis kosong siap diisi siswa).\n' +
-          '4. `## D. Tantangan HOTS & Diferensiasi` (Level Dasar, Level Menengah, Tantangan Pengayaan).\n' +
+          'Buat dokumen `# LEMBAR KERJA PESERTA DIDIK (LKPD) — TA ' + activeYear + '` yang sangat lengkap dan siap cetak untuk siswa mencakup:\n' +
+          '1. `## A. Identitas Siswa / Kelompok & Petunjuk Kerja` (tabel isian Nama, Kelas, Kelompok, Tanggal, Tujuan Belajar, Alokasi Waktu).\n' +
+          '2. `## B. Pemantik Dunia Nyata` (gunakan kotak `> **STIMULUS:** ...` yang kontekstual & dekat dengan kehidupan siswa Indonesia + 3 pertanyaan pemantik).\n' +
+          '3. `## C. Misi Eksplorasi & Tabel Kerja Isian Siswa` (langkah kerja terurut operasional + tabel pengamatan/analisis kosong siap diisi siswa minimal 5 baris).\n' +
+          '4. `## D. Latihan Pemahaman, Tantangan HOTS & Diferensiasi 3 Level` (Level Dasar/Perlu Bimbingan, Level Menengah/Cakap, Tantangan Pengayaan/Mahir — total minimal 5 butir tugas).\n' +
           '5. `## E. Refleksi Diri Siswa & Rubrik Penilaian Guru (Skala 1–4)`.\n' +
           visualSnippet;
+      }
 
       case 'quiz':
         return headerContext +
@@ -1128,6 +1407,92 @@
   }
 
   /**
+   * Menyusun Kompilasi LKPD Multi-Pertemuan secara berantai mengikuti jumlah pertemuan
+   * pada Modul Ajar (Tahap 6) — anti-terpotong, streaming ringan, & deferred disk save.
+   */
+  async function generateMultiMeetingLkpd(opts) {
+    const o = opts || {};
+    const prefs = ensureDesignPrefs();
+    const ctx = getActiveContext();
+    const cal = (AG.master && AG.master.computeCalendarStats)
+      ? AG.master.computeCalendarStats()
+      : { academicYear: (state.DB.school && state.DB.school.year) || '2026/2027' };
+    const activeYear = cal.academicYear || '2026/2027';
+
+    const plan = extractMeetingsForLkpd(prefs.lkpdScope || 'MATCH_MODUL', prefs.lkpdModulFilter || 'ALL');
+    const meetings = plan.meetings;
+    if (!meetings.length) {
+      throw new Error('Belum ada daftar pertemuan yang terdeteksi dari Modul Ajar/Silabus.');
+    }
+
+    const depth = prefs.lkpdDepth || 'seimbang';
+    const perBatch = depth === 'lengkap' ? 1 : (depth === 'ringkas' ? 3 : 2);
+    const batches = [];
+    for (let i = 0; i < meetings.length; i += perBatch) {
+      batches.push(meetings.slice(i, i + perBatch));
+    }
+
+    const headerBanner =
+      '# KOMPILASI LEMBAR KERJA PESERTA DIDIK (LKPD) — TA ' + activeYear + '\n\n' +
+      '> **CATATAN:** Dokumen ini memuat **' + meetings.length + ' LKPD Siap Cetak** (1 LKPD terpisah untuk setiap pertemuan berdasarkan **' + plan.sourceLabel + '**) untuk mata pelajaran **' + ctx.mapel + '** Kelas ' + ctx.kelas + ' Fase ' + ctx.fase + ' dengan gaya aktivitas **' + (prefs.lkpdStyle || 'Misi Eksplorasi & Tabel Kerja') + '**.\n\n---\n\n';
+
+    const compiledParts = [headerBanner];
+    state.stageDrafts.lkpd = headerBanner;
+
+    for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+      if (state.userAbortedChain) throw new Error('Proses dihentikan oleh pengguna.');
+      const batch = batches[bIdx];
+      const rangeLabel = batch.length === 1
+        ? ('P' + batch[0].globalNum)
+        : ('P' + batch[0].globalNum + '–P' + batch[batch.length - 1].globalNum);
+      const batchLabel = 'LKPD Batch ' + (bIdx + 1) + '/' + batches.length + ' (' + rangeLabel + ')';
+
+      logAiSafe('[LKPD] Memproses ' + batchLabel + ' dari ' + meetings.length + ' pertemuan...');
+      setGenerationControlsBusy(true, 'LKPD ' + (bIdx + 1) + '/' + batches.length + ' (' + rangeLabel + ')...');
+
+      const prompt = buildPromptForStage('lkpd', {
+        batchMeetings: batch,
+        totalMeetings: meetings.length
+      });
+
+      const prefixSoFar = compiledParts.join('\n\n---\n\n');
+      const output = await AG.gemini.executeWithMultiKeyPool(prompt, {
+        stageId: 'lkpd',
+        stageTag: 'LKPD ' + (bIdx + 1) + '/' + batches.length,
+        preferredKeyOffset: (o.keyOffset || 0) + bIdx,
+        maxOutputTokens: depth === 'ringkas' ? 10240 : 14336,
+        useStreaming: true,
+        onStatus: function (info) {
+          scheduleStreamingUIRepaint('lkpd', state.stageDrafts.lkpd, {
+            statusText: 'Menyusun ' + batchLabel + ' via ' + info.provider + ' (' + info.model + ')...',
+            batchLabel: batchLabel
+          });
+        },
+        onChunk: function (_delta, partialText) {
+          const combinedNow = prefixSoFar + '\n\n' + partialText;
+          state.stageDrafts.lkpd = combinedNow;
+          scheduleStreamingUIRepaint('lkpd', combinedNow, { batchLabel: batchLabel });
+        }
+      });
+
+      const cleanedOut = (AG.exporterCore && AG.exporterCore.cleanAiMarkdownOutput)
+        ? AG.exporterCore.cleanAiMarkdownOutput(output)
+        : String(output || '').trim();
+      compiledParts.push(cleanedOut);
+      state.stageDrafts.lkpd = compiledParts.join('\n\n---\n\n');
+
+      // Simpan ke memori DB tanpa memblokir LocalStorage di tengah batch
+      saveStageDocumentRecord('lkpd', state.stageDrafts.lkpd, true);
+
+      if (bIdx + 1 < batches.length) {
+        await U.delayMs(140);
+      }
+    }
+
+    return state.stageDrafts.lkpd;
+  }
+
+  /**
    * Men-generate 1 tahap aktif dengan Mode Streaming Ringan anti-macet.
    */
   async function generateCurrentStage() {
@@ -1168,11 +1533,11 @@
       let finalMd = '';
       if (stageId === 'modul' && prefs.modulScope !== 'SINGLE') {
         finalMd = await generateFullYearModulAjar({ keyOffset: 0 });
+      } else if (stageId === 'lkpd' && prefs.lkpdScope !== 'SINGLE') {
+        finalMd = await generateMultiMeetingLkpd({ keyOffset: 0 });
       } else {
         const prompt = buildPromptForStage(stageId);
-        const maxTok = (stageId === 'modul' || stageId === 'asas') ? 14336 : 10240;
-        const rawOut = await AG.gemini.executeWithMultiKeyPool(prompt, {
-          stageId: stageId,
+        const maxTok = (stageId === 'modul' || stageId === 'lkpd' || stageId === 'asas') ? 14336 : 10240;
           stageTag: st.short,
           preferredKeyOffset: 0,
           maxOutputTokens: maxTok,
@@ -1288,11 +1653,11 @@
               let outText = '';
               if (stId === 'modul' && prefs.modulScope !== 'SINGLE') {
                 outText = await generateFullYearModulAjar({ keyOffset: workerIdx });
+              } else if (stId === 'lkpd' && prefs.lkpdScope !== 'SINGLE') {
+                outText = await generateMultiMeetingLkpd({ keyOffset: workerIdx });
               } else {
                 const prompt = buildPromptForStage(stId);
-                const maxTok = (stId === 'modul' || stId === 'asas') ? 14336 : 9216;
-                const raw = await AG.gemini.executeWithMultiKeyPool(prompt, {
-                  stageId: stId,
+                const maxTok = (stId === 'modul' || stId === 'lkpd' || stId === 'asas') ? 14336 : 9216;
                   stageTag: st.step + '.' + st.short,
                   preferredKeyOffset: wIdx + workerIdx,
                   maxOutputTokens: maxTok,
@@ -1379,88 +1744,10 @@
 
     const prefs = ensureDesignPrefs();
     const prevDepth = prefs.modulDepth;
-    if (fastModul) prefs.modulDepth = 'ringkas';
-
-    state.isGenerating = true;
-    state.userAbortedChain = false;
-    state.activeGeneratingStages.clear();
-    previewRenderToken++;
-
-    setGenerationControlsBusy(true, 'Menjalankan Auto-Chain 9 Tahap...');
-    renderDesignStudioPanel();
-
-    try {
-      const res = await executeAutoChainWaves(skipExisting);
-      // Simpan seluruh hasil ke LocalStorage / Firebase 1 kali saja (anti-blocking)
-      S.saveLocalDB();
-      if (AG.master && typeof AG.master.updateNavCounters === 'function') {
-        AG.master.updateNavCounters();
-      }
-      renderArchiveTable();
-
-      if (state.userAbortedChain) {
-        U.showToast('Auto-Chain dihentikan. ' + res.completedCount + ' tahap yang sudah selesai tetap tersimpan.', 'warning');
-      } else if (res.failedStages.length) {
-        U.showToast('Auto-Chain selesai (' + res.completedCount + ' sukses, ' + res.failedStages.length + ' gagal). Cek log.', 'warning');
-      } else {
-        U.showToast('Seluruh ' + res.completedCount + ' tahap Auto-Chain selesai & tersimpan!', 'success');
-      }
-    } catch (err) {
-      S.saveLocalDB();
-      U.showToast('Kendala Auto-Chain: ' + ((err && err.message) || err), 'error');
-    } finally {
-      prefs.modulDepth = prevDepth;
-      if (streamPaintRaf) {
-        clearTimeout(streamPaintRaf);
-        streamPaintRaf = null;
-      }
-      state.isGenerating = false;
-      state.activeGeneratingStages.clear();
-      previewSectionIndex = 0;
-      renderPipelineStepper();
-      renderStagePanel();
-      renderDesignStudioPanel();
-    }
-  }
-
-  // ---------------------- 9. SIMPAN DOKUMEN KE DB & ARSIP SERVER ----------------------
-  function saveStageDocumentRecord(stageId, contentText, skipDiskSave) {
-    const clean = String(contentText || '').trim();
-    if (!clean) return false;
-    const ctx = getActiveContext();
-    const st = getStageById(stageId);
-    const user = state.currentUser || { id: 'anon', name: 'Guru' };
-    const ctxSig = buildContextSignature(ctx);
-
-    if (!Array.isArray(state.DB.documents)) state.DB.documents = [];
-    const existing = state.DB.documents.find(function (d) {
-      return d.stageId === stageId &&
-        d.teacherId === user.id &&
-        buildContextSignature(d) === ctxSig;
-    });
-
-    if (existing) {
-      existing.content = clean;
-      existing.stageTitle = st.title;
-      existing.teacherName = user.name;
-      existing.updatedAt = Date.now();
-    } else {
-      state.DB.documents.unshift({
-        id: U.uid('doc'),
-        stageId: stageId,
-        stageStep: st.step,
-        stageShort: st.short,
-        stageTitle: st.title,
-        mapel: ctx.mapel,
-        jenjang: ctx.jenjang,
-        kelas: ctx.kelas,
-        fase: ctx.fase,
-        teacherId: user.id,
-        teacherName: user.name,
-        content: clean,
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      });
+    const prevLkpdDepth = prefs.lkpdDepth;
+    if (fastModul) {
+      prefs.modulDepth = 'ringkas';
+      prefs.lkpdDepth = 'ringkas';
     }
 
     if (!skipDiskSave) {
@@ -2197,9 +2484,9 @@
         U.showToast('Seluruh ilustrasi AI di dokumen ini sudah siap di cache.', 'info');
       }
     } finally {
-      if (btn) btn.disabled = false;
-      renderDesignStudioPanel();
-    }
+      prefs.modulDepth = prevDepth;
+      prefs.lkpdDepth = prevLkpdDepth;
+      if (streamPaintRaf) {
   }
 
   // ---------------------- 12. PANE RINGKASAN & CEK MUTU ----------------------
@@ -2321,19 +2608,20 @@
       '</div>' +
       '<div class="grid grid-cols-1 md:grid-cols-2 gap-2">' + rowsHtml + '</div>';
   }
-
-  function toggleZipStageSelection(stageId, checked) {
-    if (checked) zipSelectedStageIds.add(stageId);
-    else zipSelectedStageIds.delete(stageId);
-  }
-
-  function selectAllZipStages(checked) {
-    zipSelectedStageIds.clear();
-    if (checked) {
-      getStages().forEach(function (st) {
-        if (state.stageDrafts[st.id] && state.stageDrafts[st.id].trim()) {
-          zipSelectedStageIds.add(st.id);
+      if (/^##\s+/.test(ln)) {
+        const title = ln.replace(/^##\s+/, '').replace(/\*\*/g, '').trim();
+        if (stageId === 'modul') {
+          if (/^(?:MODUL\s+AJAR|UNIT\s+\d|BAB\s+\d|TP\s+\d)/i.test(title)) {
+            splitPoints.push({ lineIdx: i, title: title });
+          }
+        } else if (stageId === 'lkpd') {
+          if (/^(?:LKPD\b|LEMBAR\s+KERJA|PERTEMUAN\s+\d|UNIT\s+\d)/i.test(title)) {
+            splitPoints.push({ lineIdx: i, title: title });
+          }
+        } else if (clean.length > 16000) {
+          splitPoints.push({ lineIdx: i, title: title });
         }
+      }
       });
     }
     renderExportCenterPane();
@@ -2440,21 +2728,21 @@
     if (!tbody || !state.currentUser) return;
     const isAdmin = state.currentUser.role === 'admin';
     const q = (U.$('archive-search') ? U.$('archive-search').value : '').trim().toLowerCase();
-    const stFilter = U.$('archive-stage-filter') ? U.$('archive-stage-filter').value : 'ALL';
-
-    const list = (state.DB.documents || []).filter(function (d) {
-      if (!isAdmin && d.teacherId !== state.currentUser.id) return false;
-      if (stFilter !== 'ALL' && d.stageId !== stFilter) return false;
-      if (!q) return true;
-      return String(d.mapel || '').toLowerCase().includes(q) ||
-        String(d.stageTitle || '').toLowerCase().includes(q) ||
-        String(d.teacherName || '').toLowerCase().includes(q) ||
-        String(d.kelas || '').toLowerCase().includes(q);
-    });
-
-    if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada dokumen tersimpan sesuai filter.</td></tr>';
-      return;
+    if (stageId === 'modul') {
+      checks.push(
+        { label: 'Komponen B: Pemetaan Diferensiasi 3 Kelompok', ok: /diferensiasi|perlu bimbingan/i.test(text) },
+        { label: 'Komponen C: 8 Dimensi Profil Lulusan & Deep Learning', ok: /profil lulusan|memahami|mengaplikasi|merefleksi/i.test(text) },
+        { label: 'Komponen D: Sintaks Model Pembelajaran Operasional', ok: /fase\s*1|sintaks|kegiatan inti/i.test(text) },
+        { label: 'Komponen E–H: Rubrik KKTP, Refleksi & Lampiran', ok: /rubrik|kktp|refleksi|glosarium/i.test(text) }
+      );
+    } else if (stageId === 'lkpd') {
+      const lkpdHeadingCount = (text.match(/^##\s+LKPD\b/gim) || []).length;
+      checks.push(
+        { label: 'Jumlah LKPD Multi-Pertemuan (' + lkpdHeadingCount + ' LKPD terdeteksi)', ok: lkpdHeadingCount >= 2 || text.length > 2200 },
+        { label: 'Memuat Kotak Stimulus Kontekstual Dunia Nyata', ok: /stimulus|pemantik/i.test(text) },
+        { label: 'Memuat Tabel Kerja Isian Siswa & Tantangan HOTS/Diferensiasi', ok: /diferensiasi|level\s*1|tantangan\s*hots/i.test(text) },
+        { label: 'Memuat Refleksi Diri Siswa & Rubrik Penilaian (1–4)', ok: /refleksi|rubrik/i.test(text) }
+      );
     }
 
     tbody.innerHTML = list.map(function (d) {

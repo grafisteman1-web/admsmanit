@@ -21,10 +21,10 @@
   // === KONFIGURASI DEFAULT SUPABASE (ISI DI SINI AGAR SEMUA HP/BROWSER LANGSUNG SINKRON) ===
   // Aman untuk Project URL & anon/publishable key. JANGAN pernah isi service_role/secret key!
   const DEFAULT_SUPABASE_CONFIG = {
-    url: '',         // Tempel Project URL Anda, contoh: 'https://abcdefghijkl.supabase.co'
-    anonKey: '',     // Tempel anon/publishable key Anda, contoh: 'sb_publishable_...' atau 'eyJ...'
-    workspaceId: 'main'
-  };
+     url: 'https://xxxx.supabase.co',
+     anonKey: 'eyJ... atau sb_publishable_...',
+     workspaceId: 'main'
+   };
 
   // State internal sinkronisasi Supabase PostgreSQL (Opsi B)
   let sbConfig = null; // { url, anonKey, workspaceId }

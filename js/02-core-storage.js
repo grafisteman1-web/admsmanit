@@ -21,8 +21,8 @@
   // === KONFIGURASI DEFAULT SUPABASE (ISI DI SINI AGAR SEMUA HP/BROWSER LANGSUNG SINKRON) ===
   // Aman untuk Project URL & anon/publishable key. JANGAN pernah isi service_role/secret key!
   const DEFAULT_SUPABASE_CONFIG = {
-     url: 'https://xxxx.supabase.co',
-     anonKey: 'eyJ... atau sb_publishable_...',
+     url: 'https://xdxbdusdzjzqukivccqm.supabase.co/rest/v1/',
+     anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkeGJkdXNkemp6cXVraXZjY3FtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQxNzU0NjEsImV4cCI6MjEwOTc1MTQ2MX0.E_hbvLQVrDCY44NTWr00Ybys5YlcKJhE_QoaXA6VZW8',
      workspaceId: 'main'
    };
 

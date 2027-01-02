@@ -66,76 +66,45 @@
   </div>
 
   <!-- ==================== HALAMAN LOGIN ==================== -->
-  <section id="login-view" class="min-h-screen flex items-center justify-center p-4 bg-slate-100">
-    <div class="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-7">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-5 gap-3">
-        <div class="flex items-center gap-3 min-w-0">
-          <div id="login-brand-logo-wrap" class="w-11 h-11 rounded-xl bg-indigo-600 text-white font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden border border-indigo-200 shadow-xs" title="Otomatis mengikuti Logo Sekolah (Kanan Kop)">
-            <img id="login-brand-logo-img" alt="Logo Sekolah" class="hidden w-full h-full object-contain p-1 bg-white" />
-            <span id="login-brand-logo-fallback">AG</span>
-          </div>
-          <div class="min-w-0">
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 mb-1">
-              KURIKULUM 2026/2027 • BKPDM 020/2026
-            </span>
-            <h1 class="text-xl font-bold text-slate-900 tracking-tight truncate">AdminGuru Pro</h1>
-            <p class="text-xs text-slate-500 mt-0.5 truncate">Studio Desain Perangkat Ajar &amp; Multi-AI</p>
-          </div>
+  <section id="login-view" class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-slate-50 via-slate-100 to-indigo-50/50">
+    <div class="w-full max-w-[400px] bg-white rounded-2xl border border-slate-200/90 shadow-lg shadow-slate-200/60 p-7 sm:p-8">
+      <!-- Header Login: Logo Besar di Atas Tengah + Nama Sekolah Dinamis -->
+      <div class="flex flex-col items-center text-center mb-7">
+        <div id="login-brand-logo-wrap" class="w-24 h-24 rounded-2xl bg-indigo-600 text-white font-bold text-2xl flex items-center justify-center overflow-hidden border border-slate-200 shadow-sm mb-4" title="Logo Sekolah">
+          <img id="login-brand-logo-img" alt="Logo Sekolah" class="hidden w-full h-full object-contain p-2 bg-white" />
+          <span id="login-brand-logo-fallback" class="tracking-tight">AG</span>
         </div>
-        <div id="login-db-badge" class="shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-          Memuat...
-        </div>
+        <h1 id="login-school-name" class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">SMP NEGERI 1 NUSANTARA</h1>
+        <p class="text-xs text-slate-500 mt-1">Portal Administrasi &amp; Perangkat Ajar Guru</p>
       </div>
 
       <form id="login-form" class="space-y-4" onsubmit="if (typeof handleLoginSubmit === 'function') { return handleLoginSubmit(event); } event.preventDefault(); return false;">
         <div>
-          <label for="login-username" class="block text-xs font-semibold text-slate-700 mb-1">Username / NIP</label>
-          <input id="login-username" type="text" required autocomplete="username" placeholder="Masukkan username dari Admin"
-            class="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+          <label for="login-username" class="block text-xs font-semibold text-slate-700 mb-1.5">Username / NIP</label>
+          <input id="login-username" type="text" required autocomplete="username" placeholder="Masukkan username atau NIP"
+            class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/80 focus:border-indigo-500 transition-colors" />
         </div>
         <div>
-          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
           <div class="relative">
             <input id="login-password" type="password" required autocomplete="current-password" placeholder="Masukkan password"
-              class="w-full pl-3.5 pr-16 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+              class="w-full pl-3.5 pr-16 py-2.5 text-sm rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/80 focus:border-indigo-500 transition-colors" />
             <button type="button" id="toggle-pass-btn" onclick="toggleLoginPassword()"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 px-1.5 py-0.5 rounded">
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 px-2 py-1 rounded-md">
               Lihat
             </button>
           </div>
         </div>
-        <div id="login-error" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+        <div id="login-error" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></div>
         <button type="submit" id="login-submit-btn"
-          class="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition-colors">
-          Masuk ke Sistem
+          class="w-full py-2.5 px-4 mt-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm shadow-sm shadow-indigo-600/20 transition-all">
+          Masuk
         </button>
       </form>
 
-      <div class="mt-5 pt-4 border-t border-slate-100 text-xs text-slate-500 space-y-2">
-        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-          <div>
-            <span class="font-semibold text-slate-700">Uji Admin:</span>
-            <span class="font-mono ml-1 text-slate-800">admin</span> / <span class="font-mono text-slate-800">admin123</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="fillDemoAccount('admin', 'admin123', false)" class="text-slate-600 hover:text-slate-900 font-medium">Isi</button>
-            <button type="button" onclick="fillDemoAccount('admin', 'admin123', true)" class="text-indigo-600 hover:text-indigo-800 font-semibold">Masuk →</button>
-          </div>
-        </div>
-        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-          <div>
-            <span class="font-semibold text-slate-700">Uji Guru:</span>
-            <span class="font-mono ml-1 text-slate-800">guru</span> / <span class="font-mono text-slate-800">guru123</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="fillDemoAccount('guru', 'guru123', false)" class="text-slate-600 hover:text-slate-900 font-medium">Isi</button>
-            <button type="button" onclick="fillDemoAccount('guru', 'guru123', true)" class="text-emerald-700 hover:text-emerald-900 font-semibold">Masuk →</button>
-          </div>
-        </div>
-        <p class="pt-1 text-[11px] leading-relaxed text-slate-500">
-          Akun guru dikelola Admin via menu <strong>Daftar Guru &amp; Login</strong>. Ekspor tersedia langsung dalam format <strong>.docx</strong>, <strong>.pdf</strong>, dan paket <strong>.ZIP</strong>.
-        </p>
-      </div>
+      <p class="mt-6 pt-4 border-t border-slate-100 text-center text-[11px] text-slate-400">
+        Gunakan akun resmi yang terdaftar oleh Admin sekolah.
+      </p>
     </div>
   </section>
 
@@ -1573,6 +1542,31 @@
         return '';
       }
 
+      function readSavedSchoolName() {
+        try {
+          if (window.AG && AG.state && AG.state.DB && AG.state.DB.school && AG.state.DB.school.name) {
+            return String(AG.state.DB.school.name).trim();
+          }
+          var raw = localStorage.getItem(DB_STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.school && parsed.school.name) {
+              return String(parsed.school.name).trim();
+            }
+          }
+        } catch (_) {}
+        return '';
+      }
+
+      function syncLoginSchoolBranding() {
+        var nameEl = document.getElementById('login-school-name');
+        var schInput = document.getElementById('sch-name');
+        var schoolName = readSavedSchoolName() || (schInput ? String(schInput.value || '').trim() : '');
+        if (nameEl && schoolName) {
+          nameEl.textContent = schoolName;
+        }
+      }
+
       function applyLogoToBrandSlot(imgId, fallbackId, wrapId, dataUrl) {
         var img = document.getElementById(imgId);
         var fb = document.getElementById(fallbackId);
@@ -1614,6 +1608,28 @@
         var fav = document.getElementById('app-favicon');
         if (fav) {
           fav.href = url || '';
+        }
+        syncLoginSchoolBranding();
+      }
+
+      function hookLoginBrandingSync() {
+        if (window.AG && AG.storage && typeof AG.storage.updateServerBadge === 'function' && !AG.storage.__agLoginBrandHooked) {
+          var origBadge = AG.storage.updateServerBadge;
+          AG.storage.updateServerBadge = function (mode, label) {
+            origBadge(mode, label);
+            syncAppBrandLogo();
+            syncLoginSchoolBranding();
+          };
+          AG.storage.__agLoginBrandHooked = true;
+        }
+        if (window.AG && AG.master && typeof AG.master.syncSchoolUI === 'function' && !AG.master.__agLoginBrandHooked) {
+          var origSyncSchool = AG.master.syncSchoolUI;
+          AG.master.syncSchoolUI = function () {
+            origSyncSchool();
+            syncAppBrandLogo();
+            syncLoginSchoolBranding();
+          };
+          AG.master.__agLoginBrandHooked = true;
         }
       }
 
@@ -2023,6 +2039,7 @@
 
       window.AGIndexEnhance = {
         syncAppBrandLogo: syncAppBrandLogo,
+        syncLoginSchoolBranding: syncLoginSchoolBranding,
         syncKopInputsFromDB: syncKopInputsFromDB,
         updateLiveKopPreview: updateLiveKopPreview,
         populateMapelDropdown: populateMapelDropdown,
@@ -2036,14 +2053,18 @@
       document.addEventListener('DOMContentLoaded', function () {
         hookCoreSetVal();
         hookSchoolKopSave();
+        hookLoginBrandingSync();
         bindKopLiveListeners();
         var jEl = document.getElementById('ctx-jenjang');
         populateMapelDropdown(jEl ? jEl.value : 'SMP', 'Informatika', true);
         syncAppBrandLogo();
+        syncLoginSchoolBranding();
         syncKopInputsFromDB();
         watchSchoolLogoPreview();
         setTimeout(function () {
+          hookLoginBrandingSync();
           syncAppBrandLogo();
+          syncLoginSchoolBranding();
           syncKopInputsFromDB();
         }, 180);
       });
